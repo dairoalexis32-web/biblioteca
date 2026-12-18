@@ -935,4 +935,53 @@ jobs:
           EOF
 
           cat > app/src/main/java/com/tunombre/biblioteca/PickerActivity.kt << 'EOF'
-          package com.tunombre.biblio
+          package com.tunombre.biblioteca
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.os.Bundle
+          import android.widget.ListView
+          import android.widget.Toast
+
+          class PickerActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val pm = packageManager
+                  val query = Intent(Intent.ACTION_MAIN)
+                  query.addCategory(Intent.CATEGORY_LAUNCHER)
+                  val list = pm.queryIntentActivities(query, 0)
+                      .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString(), it.loadIcon(pm)) }
+                      .filter { it.pkg != packageName }
+                      .sortedBy { it.label.lowercase() }
+                      .toMutableList()
+
+                  val lv = ListView(this)
+                  lv.adapter = AppAdapter(this, list)
+                  lv.setOnItemClickListener { _, _, pos, _ ->
+                      val s = loadSaved(this)
+                      s.add(list[pos].pkg)
+                      saveSaved(this, s)
+                      Toast.makeText(this, list[pos].label + " agregada", Toast.LENGTH_SHORT).show()
+                      finish()
+                  }
+                  setContentView(lv)
+              }
+          }
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Compilar APK
+        run: gradle assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DairoMouseGG
+          path: app/build/outputs/apk/debug/*.apk
