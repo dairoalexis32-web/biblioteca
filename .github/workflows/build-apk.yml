@@ -74,8 +74,8 @@ jobs:
                   applicationId = "com.tunombre.biblioteca"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 3
-                  versionName = "0.5-beta"
+                  versionCode = 4
+                  versionName = "0.6-beta"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -183,11 +183,15 @@ jobs:
               private var hidePending = false
               private var windowsOk = false
 
+              private var unknownApp = false
+
               private val hideRunnable = Runnable {
                   hidePending = false
-                  val p = focusedAppPackage()
-                  if (windowsOk && p == null) return@Runnable
-                  if (p != null && savedPkgs().contains(p)) return@Runnable
+                  val pkgs = visibleAppPackages()
+                  val saved = savedPkgs()
+                  if (pkgs.any { saved.contains(it) }) return@Runnable
+                  if (unknownApp) return@Runnable
+                  if (windowsOk && pkgs.isEmpty()) return@Runnable
                   setActive(null)
               }
 
@@ -214,17 +218,24 @@ jobs:
                   evaluate(pkg)
               }
 
-              // Decide segun la app que realmente esta al frente. Los paneles del asistente de juegos
-              // del telefono y otros overlays ya no ocultan el boton.
+              // Revisa TODAS las ventanas de apps visibles (pantalla completa, ventana flotante o dividida).
+              // El boton se muestra si alguna es un juego guardado; los paneles del sistema no cuentan.
               private fun evaluate(eventPkg: String?) {
-                  var p = focusedAppPackage()
-                  if (p == null && !windowsOk && eventPkg != null && isRealApp(eventPkg)) p = eventPkg
-                  if (p == null) return
-                  if (p == "com.android.systemui" || p == "android" || isKeyboard(p)) return
-                  if (savedPkgs().contains(p)) {
+                  var pkgs = visibleAppPackages()
+                  if (!windowsOk && eventPkg != null && eventPkg != "com.android.systemui" && eventPkg != "android" &&
+                      !isKeyboard(eventPkg) && isRealApp(eventPkg)
+                  ) {
+                      pkgs = listOf(eventPkg)
+                  }
+                  val saved = savedPkgs()
+                  val game = pkgs.firstOrNull { saved.contains(it) }
+                  if (game != null) {
                       cancelHide()
-                      if (!MapperState.gameActive || MapperState.gamePkg != p || MapperState.floating == null) setActive(p)
-                  } else if (MapperState.gameActive && !hidePending) {
+                      if (!MapperState.gameActive || MapperState.gamePkg != game || MapperState.floating == null) setActive(game)
+                      return
+                  }
+                  if (pkgs.isEmpty() || unknownApp) return
+                  if (MapperState.gameActive && !hidePending) {
                       hidePending = true
                       handler.postDelayed(hideRunnable, 700)
                   }
@@ -235,21 +246,31 @@ jobs:
                   hidePending = false
               }
 
-              private fun focusedAppPackage(): String? {
+              private fun visibleAppPackages(): List<String> {
+                  val out = ArrayList<String>()
+                  unknownApp = false
                   try {
                       val list = windows
                       windowsOk = list.isNotEmpty()
                       for (w in list) {
                           if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                          if (!(w.isFocused || w.isActive)) continue
-                          val root = w.root ?: continue
+                          val root = w.root
+                          if (root == null) {
+                              unknownApp = true
+                              continue
+                          }
                           val p = root.packageName?.toString()
                           root.recycle()
-                          if (p != null) return p
+                          if (p == null) {
+                              unknownApp = true
+                              continue
+                          }
+                          if (p == "com.android.systemui" || p == "android" || isKeyboard(p)) continue
+                          out.add(p)
                       }
                   } catch (e: Exception) {
                   }
-                  return null
+                  return out
               }
 
               private fun setActive(pkg: String?) {
@@ -330,8 +351,11 @@ jobs:
 
           object ShizukuHelper {
               const val REQ = 4321
+              @Volatile var lastInfo: String = ""
+              private var lastErr: String = ""
               private var layer: String? = null
               private var layerPkg: String? = null
+              private var misses = 0
 
               fun available(): Boolean {
                   return try {
@@ -368,45 +392,97 @@ jobs:
                       val p = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
                       val out = p.inputStream.bufferedReader().readText()
                       p.waitFor()
+                      lastErr = ""
                       out
                   } catch (e: Throwable) {
+                      val c = e.cause ?: e
+                      lastErr = (c.javaClass.simpleName + " " + (c.message ?: "")).take(70)
                       ""
                   }
               }
 
-              private fun findLayer(pkg: String): String? {
+              // Capas de SurfaceFlinger que pertenecen al juego (primero las SurfaceView)
+              private fun candidates(pkg: String): List<String> {
                   val out = run("dumpsys SurfaceFlinger --list 2>&1")
-                  val lines = out.lines().map { it.trim() }.filter { it.contains(pkg) }
-                  return lines.firstOrNull { it.startsWith("SurfaceView") && !it.contains("Background") }
-                      ?: lines.firstOrNull { !it.contains("Background") && !it.startsWith("Bounds") }
+                  val all = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                  val mine = all.filter { it.contains(pkg) && !it.contains("Background") && !it.startsWith("Bounds") }
+                  if (mine.isEmpty()) {
+                      lastInfo = if (all.isEmpty()) {
+                          if (lastErr.isNotEmpty()) lastErr else "Shizuku no responde"
+                      } else {
+                          "no hay capa del juego"
+                      }
+                      return emptyList()
+                  }
+                  return mine.filter { it.startsWith("SurfaceView") } + mine.filter { !it.startsWith("SurfaceView") }
               }
 
-              // Devuelve FPS reales del juego, 0 si no hay frames recientes, -1 si no encuentra la capa
-              fun readFps(pkg: String): Int {
-                  if (layerPkg != pkg || layer == null) {
-                      layer = findLayer(pkg)
-                      layerPkg = pkg
-                  }
-                  val l = layer ?: return -1
+              // Marcas de tiempo (ns) de los ultimos frames de una capa
+              private fun frames(l: String): List<Long> {
                   val out = run("dumpsys SurfaceFlinger --latency '" + l + "' 2>&1")
-                  val times = ArrayList<Long>()
                   val lines = out.lines()
-                  for (i in 1 until lines.size) {
-                      val parts = lines[i].trim().split(Regex("\\s+"))
-                      if (parts.size < 3) continue
-                      val t = parts[1].toLongOrNull() ?: continue
-                      if (t <= 0L || t == Long.MAX_VALUE) continue
-                      times.add(t)
+                  for (c in intArrayOf(1, 2, 0)) {
+                      val times = ArrayList<Long>()
+                      for (i in 1 until lines.size) {
+                          val parts = lines[i].trim().split(Regex("\\s+"))
+                          if (parts.size < 3) continue
+                          val t = parts[c].toLongOrNull() ?: continue
+                          if (t <= 0L || t == Long.MAX_VALUE) continue
+                          times.add(t)
+                      }
+                      if (times.size >= 2) return times
+                  }
+                  return emptyList()
+              }
+
+              // FPS reales del juego. -1 = no se encontro capa, 0 = sin frames recientes
+              fun readFps(pkg: String): Int {
+                  if (layerPkg != pkg) {
+                      layer = null
+                      layerPkg = pkg
+                      misses = 0
+                  }
+                  var times: List<Long> = emptyList()
+                  val cached = layer
+                  if (cached != null) {
+                      times = frames(cached)
+                  } else {
+                      val list = candidates(pkg)
+                      if (list.isEmpty()) return -1
+                      var bestName: String? = null
+                      for (c in list) {
+                          val t = frames(c)
+                          if (t.size >= 2 && (times.isEmpty() || t.last() > times.last())) {
+                              times = t
+                              bestName = c
+                          }
+                      }
+                      layer = bestName
+                      if (bestName == null) {
+                          lastInfo = "las capas no dan frames"
+                          return -1
+            }
                   }
                   if (times.size < 2) {
-                      layer = null
+                      misses++
+                      if (misses >= 3) {
+                          layer = null
+                          misses = 0
+                      }
+                      lastInfo = "sin frames recientes"
                       return 0
                   }
+                  misses = 0
                   val first = times.first()
                   val last = times.last()
-                  if (System.nanoTime() - last > 2000000000L) return 0
+                  val age = System.nanoTime() - last
+                  if (age in 2000000000L..600000000000L) {
+                      lastInfo = "ultimo frame hace " + (age / 1000000L) + " ms"
+                      return 0
+                  }
                   val span = last - first
                   if (span <= 0L) return 0
+                  lastInfo = ""
                   return Math.round((times.size - 1) * 1000000000.0 / span).toInt()
               }
           }
@@ -462,7 +538,7 @@ jobs:
                       val now = frameTimeNanos / 1000000L
                       if (lastMs == 0L) lastMs = now
                       val dt = now - lastMs
-                if (dt >= 1000L) {
+                      if (dt >= 1000L) {
                           fps = (frames * 1000L / dt).toInt()
                           frames = 0
                           lastMs = now
@@ -592,10 +668,10 @@ jobs:
                   val raw = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
                   val temp = "%.1f".format(raw / 10f)
                   val f = if (fps > 0) fps.toString() else "--"
-                  val head = if (gameFps >= 0) {
+                  val head = if (gameFps > 0) {
                       "FPS juego: " + gameFps
                   } else if (shizukuOk) {
-                      "FPS juego: -- (sin capa)"
+                      "FPS juego: " + (if (gameFps == 0) "0" else "--") + " (" + ShizukuHelper.lastInfo + ")"
                   } else {
                       "FPS pantalla: " + f + " (sin Shizuku)"
                   }
@@ -698,10 +774,6 @@ jobs:
                   addItem(m, "Mapear teclado") {
                       hideMenu()
                       startKeyMapping()
-                  }
-                  addItem(m, "Mapear mouse") {
-                      hideMenu()
-                      Toast.makeText(this, "El mouse viene en el siguiente paso. Primero probemos el teclado.", Toast.LENGTH_LONG).show()
                   }
                   val toggleText = if (MapperState.enabled) "Pausar mapeo" else "Activar mapeo"
                   addItem(m, toggleText) {
@@ -938,7 +1010,7 @@ jobs:
               private fun makeBanner(text: String, action: () -> Unit): TextView {
                   val t = TextView(this)
                   t.text = text
-            t.textSize = 14f
+                  t.textSize = 14f
                   t.setTextColor(Color.WHITE)
                   t.setPadding(dp(16), dp(8), dp(16), dp(8))
                   t.background = bg("#D4747F", 20)
@@ -1015,7 +1087,6 @@ jobs:
                   title.setTypeface(null, Typeface.BOLD_ITALIC)
                   title.setTextColor(Color.BLACK)
                   left.addView(title)
-                  left.addView(styledButton("+ Agregar juego", "#4548AA") { select(1) })
                   top.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
                   val banners = LinearLayout(this)
