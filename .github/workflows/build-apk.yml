@@ -74,8 +74,8 @@ jobs:
                   applicationId = "com.tunombre.biblioteca"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 4
-                  versionName = "0.6-beta"
+                  versionCode = 5
+                  versionName = "0.7-beta"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -353,9 +353,18 @@ jobs:
               const val REQ = 4321
               @Volatile var lastInfo: String = ""
               private var lastErr: String = ""
+
+              // Metodo 1: --latency. Metodo 2: --timestats (mas moderno, para Android 12+)
+              private var mode = 0
+              private var latFails = 0
               private var layer: String? = null
               private var layerPkg: String? = null
               private var misses = 0
+
+              private var tsEnabled = false
+              private var tsPkg: String? = null
+              private var tsPrevTime = 0L
+              private val tsPrev = HashMap<String, Long>()
 
               fun available(): Boolean {
                   return try {
@@ -401,7 +410,8 @@ jobs:
                   }
               }
 
-              // Capas de SurfaceFlinger que pertenecen al juego (primero las SurfaceView)
+              // ---------- Metodo 1: --latency ----------
+
               private fun candidates(pkg: String): List<String> {
                   val out = run("dumpsys SurfaceFlinger --list 2>&1")
                   val all = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
@@ -417,7 +427,6 @@ jobs:
                   return mine.filter { it.startsWith("SurfaceView") } + mine.filter { !it.startsWith("SurfaceView") }
               }
 
-              // Marcas de tiempo (ns) de los ultimos frames de una capa
               private fun frames(l: String): List<Long> {
                   val out = run("dumpsys SurfaceFlinger --latency '" + l + "' 2>&1")
                   val lines = out.lines()
@@ -435,8 +444,8 @@ jobs:
                   return emptyList()
               }
 
-              // FPS reales del juego. -1 = no se encontro capa, 0 = sin frames recientes
-              fun readFps(pkg: String): Int {
+              // -1 = no hay capa, -2 = las capas no dan frames, 0 o mas = FPS
+              private fun latencyFps(pkg: String): Int {
                   if (layerPkg != pkg) {
                       layer = null
                       layerPkg = pkg
@@ -460,8 +469,8 @@ jobs:
                       layer = bestName
                       if (bestName == null) {
                           lastInfo = "las capas no dan frames"
-                          return -1
-            }
+                          return -2
+                      }
                   }
                   if (times.size < 2) {
                       misses++
@@ -484,6 +493,81 @@ jobs:
                   if (span <= 0L) return 0
                   lastInfo = ""
                   return Math.round((times.size - 1) * 1000000000.0 / span).toInt()
+              }
+
+              // ---------- Metodo 2: --timestats (cuenta frames por capa) ----------
+
+              private fun timestatsFps(pkg: String): Int {
+                  if (!tsEnabled) {
+                      run("dumpsys SurfaceFlinger --timestats -enable 2>&1")
+                      tsEnabled = true
+                      tsPrev.clear()
+                      tsPrevTime = 0L
+                  }
+                  val out = run("dumpsys SurfaceFlinger --timestats -dump -maxlayers 100 2>&1")
+                  val now = System.nanoTime()
+                  if (!out.contains("layerName")) {
+                      lastInfo = if (lastErr.isNotEmpty()) lastErr else "timestats sin datos"
+                      return -1
+                  }
+                  val counts = HashMap<String, Long>()
+                  val blocks = out.split("layerName = ")
+                  for (i in 1 until blocks.size) {
+                      val b = blocks[i]
+                      val name = b.substringBefore("\n").trim()
+                      if (!name.contains(pkg)) continue
+                      val m = Regex("totalFrames\\s*=\\s*(\\d+)").find(b) ?: continue
+                      counts[name] = m.groupValues[1].toLong()
+                  }
+                  if (counts.isEmpty()) {
+                      lastInfo = "timestats: no hay capa del juego"
+                      tsPrevTime = 0L
+                      return -1
+                  }
+                  if (tsPrevTime == 0L || tsPkg != pkg) {
+                      tsPkg = pkg
+                      tsPrev.clear()
+                      tsPrev.putAll(counts)
+                      tsPrevTime = now
+                      lastInfo = "midiendo..."
+                      return 0
+                  }
+                  val dt = (now - tsPrevTime) / 1000000000.0
+                  var best = 0.0
+                  for ((k, v) in counts) {
+                      val p = tsPrev[k] ?: continue
+                      val d = v - p
+                      if (d > 0L && dt > 0.0) {
+                          val f = d / dt
+                          if (f > best) best = f
+                      }
+                  }
+                  tsPrev.clear()
+                  tsPrev.putAll(counts)
+                  tsPrevTime = now
+                  if (best <= 0.0) {
+                      lastInfo = "sin frames nuevos"
+                      return 0
+                  }
+                  lastInfo = ""
+                  return Math.round(best).toInt()
+              }
+
+              // FPS reales del juego. -1 = no disponible, 0 = sin frames
+              fun readFps(pkg: String): Int {
+                  if (mode != 2) {
+                      val r = latencyFps(pkg)
+                      if (r >= 0) {
+                          mode = 1
+                          latFails = 0
+                          return r
+                      }
+                      if (r == -1) return -1
+                      latFails++
+                      if (latFails < 2) return -1
+                      mode = 2
+                  }
+                  return timestatsFps(pkg)
               }
           }
           EOF
