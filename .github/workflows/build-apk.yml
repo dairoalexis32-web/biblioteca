@@ -68,8 +68,8 @@ jobs:
                   applicationId = "com.tunombre.biblioteca"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 1
-                  versionName = "0.3-beta"
+                  versionCode = 2
+                  versionName = "0.4-beta"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -97,13 +97,17 @@ jobs:
                   <activity
                       android:name=".MainActivity"
                       android:label="Dairo Mouse GG"
+                      android:screenOrientation="landscape"
                       android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-                  <activity android:name=".PickerActivity" android:label="Elegir app" />
+                  <activity
+                      android:name=".PickerActivity"
+                      android:label="Elegir app"
+                      android:screenOrientation="landscape" />
                   <service
                       android:name=".FloatingService"
                       android:label="Dairo Mouse GG"
@@ -132,13 +136,18 @@ jobs:
           import android.content.Context
           import android.content.Intent
           import android.graphics.Path
+          import android.provider.Settings
           import android.view.KeyEvent
           import android.view.accessibility.AccessibilityEvent
+          import android.view.inputmethod.InputMethodManager
 
           object MapperState {
               var service: MapperService? = null
+              var floating: FloatingService? = null
               var pendingKey: ((Int) -> Unit)? = null
               var enabled: Boolean = true
+              var gameActive: Boolean = false
+              var floatingEnabled: Boolean = true
           }
 
           class MapperService : AccessibilityService() {
@@ -148,12 +157,40 @@ jobs:
                   MapperState.service = this
               }
 
-              override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+                  if (event == null) return
+                  if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+                  val pkg = event.packageName?.toString() ?: return
+                  if (pkg == packageName || pkg == "com.android.systemui" || isKeyboard(pkg)) return
+                  val saved = getSharedPreferences("biblioteca", Context.MODE_PRIVATE)
+                      .getStringSet("pkgs", emptySet()) ?: emptySet()
+                  val inGame = saved.contains(pkg)
+                  MapperState.gameActive = inGame
+                  if (inGame) ensureFloating()
+                  MapperState.floating?.refresh()
+              }
+
+              private fun isKeyboard(pkg: String): Boolean {
+                  val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                  return imm.enabledInputMethodList.any { it.packageName == pkg }
+              }
+
+              private fun ensureFloating() {
+                  if (MapperState.floating != null) return
+                  if (!MapperState.floatingEnabled) return
+                  if (!Settings.canDrawOverlays(this)) return
+                  try {
+                      startService(Intent(this, FloatingService::class.java))
+                  } catch (e: Exception) {
+                  }
+              }
 
               override fun onInterrupt() {}
 
               override fun onUnbind(intent: Intent?): Boolean {
                   MapperState.service = null
+                  MapperState.gameActive = false
+                  MapperState.floating?.refresh()
                   return super.onUnbind(intent)
               }
 
@@ -166,7 +203,7 @@ jobs:
                       }
                       return true
                   }
-                  if (!MapperState.enabled) return false
+                  if (!MapperState.enabled || !MapperState.gameActive) return false
                   val saved = getSharedPreferences("mapa", Context.MODE_PRIVATE)
                       .getString("k" + event.keyCode, null) ?: return false
                   if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -192,11 +229,14 @@ jobs:
 
           import android.app.Service
           import android.content.Intent
+          import android.content.IntentFilter
           import android.graphics.Color
           import android.graphics.PixelFormat
           import android.graphics.drawable.GradientDrawable
+          import android.os.BatteryManager
           import android.os.IBinder
           import android.provider.Settings
+          import android.view.Choreographer
           import android.view.Gravity
           import android.view.KeyEvent
           import android.view.MotionEvent
@@ -212,9 +252,32 @@ jobs:
           class FloatingService : Service() {
               private lateinit var wm: WindowManager
               private lateinit var bubbleParams: WindowManager.LayoutParams
-              private var bubble: TextView? = null
+              private lateinit var bubble: TextView
+              private var bubbleAdded = false
               private var menu: LinearLayout? = null
               private var mapLayer: FrameLayout? = null
+              private var stats: TextView? = null
+              private var statsWanted = false
+              private var frames = 0
+              private var lastMs = 0L
+              private var fps = 0
+
+              private val frameCb = object : Choreographer.FrameCallback {
+                  override fun doFrame(frameTimeNanos: Long) {
+                      if (stats == null) return
+                      frames++
+                      val now = frameTimeNanos / 1000000L
+                      if (lastMs == 0L) lastMs = now
+                      val dt = now - lastMs
+                      if (dt >= 1000L) {
+                          fps = (frames * 1000L / dt).toInt()
+                          frames = 0
+                          lastMs = now
+                          updateStats()
+                      }
+                      Choreographer.getInstance().postFrameCallback(this)
+                  }
+              }
 
               override fun onBind(intent: Intent?): IBinder? = null
 
@@ -237,7 +300,7 @@ jobs:
                   val size = dp(56)
                   bubbleParams = newParams(size, size)
                   bubbleParams.x = dp(16)
-                  bubbleParams.y = dp(200)
+                  bubbleParams.y = dp(24)
 
                   val b = TextView(this)
                   b.text = "GG"
@@ -249,8 +312,80 @@ jobs:
                   bg.setColor(Color.parseColor("#E53935"))
                   b.background = bg
                   b.setOnTouchListener(dragListener())
-                  wm.addView(b, bubbleParams)
                   bubble = b
+
+                  MapperState.floating = this
+                  refresh()
+              }
+
+              fun refresh() {
+                  if (MapperState.gameActive) {
+                      attachBubble()
+                      if (statsWanted) showStats() else hideStats()
+                  } else {
+                      hideMenu()
+                      closeMapLayer()
+                      hideStats()
+                      detachBubble()
+                  }
+              }
+
+              private fun attachBubble() {
+                  if (bubbleAdded) return
+                  try {
+                      wm.addView(bubble, bubbleParams)
+                      bubbleAdded = true
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Falta el permiso de mostrar sobre otras apps", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun detachBubble() {
+                  if (!bubbleAdded) return
+                  wm.removeView(bubble)
+                  bubbleAdded = false
+              }
+
+              private fun showStats() {
+                  if (stats != null) return
+                  val t = TextView(this)
+                  t.setTextColor(Color.GREEN)
+                  t.textSize = 12f
+                  t.setBackgroundColor(Color.parseColor("#99000000"))
+                  t.setPadding(dp(8), dp(4), dp(8), dp(4))
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                  wm.addView(t, p)
+                  stats = t
+                  frames = 0
+                  lastMs = 0L
+                  fps = 0
+                  updateStats()
+                  Choreographer.getInstance().postFrameCallback(frameCb)
+              }
+
+              private fun hideStats() {
+                  Choreographer.getInstance().removeFrameCallback(frameCb)
+                  val s = stats
+                  if (s != null) {
+                      wm.removeView(s)
+                      stats = null
+                  }
+              }
+
+              private fun updateStats() {
+                  val s = stats ?: return
+                  val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                  val raw = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+                  val temp = "%.1f".format(raw / 10f)
+                  val f = if (fps > 0) fps.toString() else "--"
+                  s.text = "FPS pantalla: " + f + "   Temp: " + temp + "°C"
               }
 
               private fun dragListener(): View.OnTouchListener {
@@ -305,6 +440,10 @@ jobs:
               private fun addItem(m: LinearLayout, text: String, action: () -> Unit) {
                   val b = Button(this)
                   b.text = text
+                  b.textSize = 12f
+                  b.minHeight = dp(36)
+                  b.minimumHeight = dp(36)
+                  b.setPadding(dp(10), 0, dp(10), 0)
                   b.setOnClickListener { action() }
                   m.addView(b)
               }
@@ -330,16 +469,27 @@ jobs:
                       Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                       hideMenu()
                   }
-                  addItem(m, "Borrar mapeos") {
+                  val statsText = if (statsWanted) "Ocultar FPS y temperatura" else "Ver FPS y temperatura"
+                  addItem(m, statsText) {
+                      statsWanted = !statsWanted
+                      hideMenu()
+                      refresh()
+                  }
+           addItem(m, "Borrar mapeos") {
                       getSharedPreferences("mapa", MODE_PRIVATE).edit().clear().apply()
                       Toast.makeText(this, "Mapeos borrados", Toast.LENGTH_SHORT).show()
                       hideMenu()
                   }
-                  addItem(m, "Cerrar botón") { stopSelf() }
+                  addItem(m, "Cerrar botón") {
+                      MapperState.floatingEnabled = false
+                      stopSelf()
+                  }
 
                   val p = newParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
-                  p.x = bubbleParams.x + dp(64)
-                  p.y = bubbleParams.y
+                  val maxX = resources.displayMetrics.widthPixels - dp(220)
+                  val maxY = resources.displayMetrics.heightPixels - dp(260)
+                  p.x = (bubbleParams.x + dp(64)).coerceIn(0, maxOf(0, maxX))
+                  p.y = bubbleParams.y.coerceIn(0, maxOf(0, maxY))
                   wm.addView(m, p)
                   menu = m
               }
@@ -425,11 +575,9 @@ jobs:
               override fun onDestroy() {
                   hideMenu()
                   closeMapLayer()
-                  val b = bubble
-                  if (b != null) {
-                      wm.removeView(b)
-                      bubble = null
-                  }
+                  hideStats()
+                  detachBubble()
+                  MapperState.floating = null
                   super.onDestroy()
               }
           }
@@ -475,7 +623,6 @@ jobs:
                   val icon = ImageView(act)
                   icon.setImageDrawable(item.icon)
                   row.addView(icon, LinearLayout.LayoutParams(128, 128))
-         
                   val label = TextView(act)
                   label.text = item.label
                   label.textSize = 18f
@@ -496,19 +643,34 @@ jobs:
                   return b
               }
 
+              private fun rowParams() = LinearLayout.LayoutParams(
+                  0,
+                  ViewGroup.LayoutParams.WRAP_CONTENT,
+                  1f
+              )
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   val root = LinearLayout(this)
                   root.orientation = LinearLayout.VERTICAL
                   root.setPadding(24, 24, 24, 24)
 
-                  root.addView(makeButton("Activar botón flotante") { startFloating() })
-                  root.addView(makeButton("Activar accesibilidad") {
+                  val row = LinearLayout(this)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  row.addView(makeButton("Activar accesibilidad") {
                       startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                  })
-                  root.addView(makeButton("Agregar app a la biblioteca") {
+                  }, rowParams())
+                  row.addView(makeButton("Iniciar botón flotante") { startFloating() }, rowParams())
+                  row.addView(makeButton("Agregar app") {
                       startActivity(Intent(this, PickerActivity::class.java))
-                  })
+                  }, rowParams())
+                  root.addView(row)
+
+                  val hint = TextView(this)
+                  hint.text = "Toca una app para abrirla. Mantén presionado para quitarla. El botón GG aparece solo dentro de estas apps."
+                  hint.textSize = 13f
+                  hint.setPadding(8, 8, 8, 8)
+                  root.addView(hint)
 
                   adapter = AppAdapter(this, items)
                   val list = ListView(this)
@@ -572,8 +734,9 @@ jobs:
                       )
                       return
                   }
+                  MapperState.floatingEnabled = true
                   startService(Intent(this, FloatingService::class.java))
-                  Toast.makeText(this, "Botón flotante activado", Toast.LENGTH_SHORT).show()
+                  Toast.makeText(this, "Listo: el botón aparecerá solo dentro de tus apps", Toast.LENGTH_LONG).show()
               }
           }
           EOF
