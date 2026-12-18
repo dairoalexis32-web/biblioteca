@@ -1,0 +1,245 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Crear proyecto Android
+        run: |
+          mkdir -p app/src/main/java/com/tunombre/biblioteca
+
+          cat > settings.gradle.kts << 'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Biblioteca"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > app/build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.tunombre.biblioteca"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.tunombre.biblioteca"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "0.1-beta"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+              <application
+                  android:allowBackup="true"
+                  android:label="Biblioteca"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <activity android:name=".PickerActivity" android:label="Elegir app" />
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/MainActivity.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.drawable.Drawable
+          import android.os.Bundle
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.*
+
+          data class AppItem(val pkg: String, val label: String, val icon: Drawable?)
+
+          fun loadSaved(a: Activity): MutableSet<String> =
+              (a.getSharedPreferences("biblioteca", Activity.MODE_PRIVATE)
+                  .getStringSet("pkgs", emptySet()) ?: emptySet()).toMutableSet()
+
+          fun saveSaved(a: Activity, set: Set<String>) {
+              a.getSharedPreferences("biblioteca", Activity.MODE_PRIVATE)
+                  .edit().putStringSet("pkgs", set).apply()
+          }
+
+          class AppAdapter(private val act: Activity, private val items: MutableList<AppItem>) : BaseAdapter() {
+              override fun getCount() = items.size
+              override fun getItem(position: Int) = items[position]
+              override fun getItemId(position: Int) = position.toLong()
+
+              override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                  val item = items[position]
+                  val row = LinearLayout(act)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  row.gravity = Gravity.CENTER_VERTICAL
+                  row.setPadding(24, 24, 24, 24)
+                  val icon = ImageView(act)
+                  icon.setImageDrawable(item.icon)
+                  row.addView(icon, LinearLayout.LayoutParams(128, 128))
+                  val label = TextView(act)
+                  label.text = item.label
+                  label.textSize = 18f
+                  label.setPadding(32, 0, 0, 0)
+                  row.addView(label)
+                  return row
+              }
+
+              fun replaceAll(newItems: List<AppItem>) {
+                  items.clear()
+                  items.addAll(newItems)
+                  notifyDataSetChanged()
+              }
+          }
+
+          class MainActivity : Activity() {
+              private lateinit var adapter: AppAdapter
+              private lateinit var empty: TextView
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.setPadding(32, 32, 32, 32)
+
+                  val addBtn = Button(this)
+                  addBtn.text = "+ Agregar app"
+                  addBtn.setOnClickListener {
+                      startActivity(Intent(this, PickerActivity::class.java))
+                  }
+
+                  empty = TextView(this)
+                  empty.text = "Aún no tienes apps. Toca + Agregar app."
+                  empty.setPadding(0, 32, 0, 32)
+
+                  adapter = AppAdapter(this, mutableListOf())
+                  val list = ListView(this)
+                  list.adapter = adapter
+                  list.setOnItemClickListener { _, _, pos, _ -> launch(adapter.getItem(pos).pkg) }
+                  list.setOnItemLongClickListener { _, _, pos, _ ->
+                      removeApp(adapter.getItem(pos).pkg)
+                      true
+                  }
+
+                  root.addView(addBtn)
+                  root.addView(empty)
+                  root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                  setContentView(root)
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  refresh()
+              }
+
+              private fun refresh() {
+                  val pm = packageManager
+                  val items = loadSaved(this).mapNotNull { pkg ->
+                      try {
+                          val ai = pm.getApplicationInfo(pkg, 0)
+                          AppItem(pkg, pm.getApplicationLabel(ai).toString(), pm.getApplicationIcon(ai))
+                      } catch (e: PackageManager.NameNotFoundException) {
+                          null
+                      }
+                  }.sortedBy { it.label.lowercase() }
+                  adapter.replaceAll(items)
+                  empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+              }
+
+              private fun launch(pkg: String) {
+                  val i = packageManager.getLaunchIntentForPackage(pkg)
+                  if (i != null) startActivity(i)
+                  else Toast.makeText(this, "No se puede abrir esta app", Toast.LENGTH_SHORT).show()
+              }
+
+              private fun removeApp(pkg: String) {
+                  val set = loadSaved(this)
+                  set.remove(pkg)
+                  saveSaved(this, set)
+                  refresh()
+              }
+          }
+
+          class PickerActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val pm = packageManager
+                  val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                  val apps = pm.queryIntentActivities(intent, 0)
+                      .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString(), it.loadIcon(pm)) }
+                      .distinctBy { it.pkg }
+                      .sortedBy { it.label.lowercase() }
+
+                  val adapter = AppAdapter(this, apps.toMutableList())
+                  val list = ListView(this)
+                  list.adapter = adapter
+                  list.setOnItemClickListener { _, _, pos, _ ->
+                      val set = loadSaved(this)
+                      set.add(adapter.getItem(pos).pkg)
+                      saveSaved(this, set)
+                      Toast.makeText(this, "App agregada", Toast.LENGTH_SHORT).show()
+                      finish()
+                  }
+                  setContentView(list)
+              }
+          }
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Compilar APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biblioteca-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
