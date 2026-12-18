@@ -49,6 +49,11 @@ jobs:
           include(":app")
           EOF
 
+          cat > gradle.properties << 'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
           cat > build.gradle.kts << 'EOF'
           plugins {
               id("com.android.application") version "8.5.2" apply false
@@ -77,17 +82,27 @@ jobs:
               }
               kotlinOptions { jvmTarget = "17" }
           }
+          dependencies {
+              implementation("dev.rikka.shizuku:api:13.1.5")
+              implementation("dev.rikka.shizuku:provider:13.1.5")
+          }
           EOF
 
           cat > app/src/main/AndroidManifest.xml << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
               <queries>
                   <intent>
                       <action android:name="android.intent.action.MAIN" />
                       <category android:name="android.intent.category.LAUNCHER" />
                   </intent>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.HOME" />
+                  </intent>
+                  <package android:name="moe.shizuku.privileged.api" />
               </queries>
               <application
                   android:allowBackup="true"
@@ -124,6 +139,13 @@ jobs:
                           android:name="android.accessibilityservice"
                           android:resource="@xml/mapper_config" />
                   </service>
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="${applicationId}.shizuku"
+                      android:multiprocess="false"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
               </application>
           </manifest>
           EOF
@@ -140,6 +162,7 @@ jobs:
           import android.view.KeyEvent
           import android.view.accessibility.AccessibilityEvent
           import android.view.inputmethod.InputMethodManager
+          import android.widget.Toast
 
           object MapperState {
               var service: MapperService? = null
@@ -147,6 +170,7 @@ jobs:
               var pendingKey: ((Int) -> Unit)? = null
               var enabled: Boolean = true
               var gameActive: Boolean = false
+              var gamePkg: String? = null
               var floatingEnabled: Boolean = true
           }
 
@@ -161,13 +185,23 @@ jobs:
                   if (event == null) return
                   if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
                   val pkg = event.packageName?.toString() ?: return
-                  if (pkg == packageName || pkg == "com.android.systemui" || isKeyboard(pkg)) return
+                  if (pkg == packageName || pkg == "com.android.systemui" || pkg == "android" || isKeyboard(pkg)) return
                   val saved = getSharedPreferences("biblioteca", Context.MODE_PRIVATE)
                       .getStringSet("pkgs", emptySet()) ?: emptySet()
                   val inGame = saved.contains(pkg)
+                  // Ignora ventanas de sistema, permisos y popups: antes ocultaban el boton por error
+                  if (!inGame && !isRealApp(pkg)) return
                   MapperState.gameActive = inGame
+                  MapperState.gamePkg = if (inGame) pkg else null
                   if (inGame) ensureFloating()
                   MapperState.floating?.refresh()
+              }
+
+              private fun isRealApp(pkg: String): Boolean {
+                  if (packageManager.getLaunchIntentForPackage(pkg) != null) return true
+                  val home = Intent(Intent.ACTION_MAIN)
+                  home.addCategory(Intent.CATEGORY_HOME)
+                  return packageManager.queryIntentActivities(home, 0).any { it.activityInfo.packageName == pkg }
               }
 
               private fun isKeyboard(pkg: String): Boolean {
@@ -178,10 +212,10 @@ jobs:
               private fun ensureFloating() {
                   if (MapperState.floating != null) return
                   if (!MapperState.floatingEnabled) return
-                  if (!Settings.canDrawOverlays(this)) return
                   try {
                       startService(Intent(this, FloatingService::class.java))
                   } catch (e: Exception) {
+                      Toast.makeText(this, "No se pudo iniciar el boton flotante", Toast.LENGTH_SHORT).show()
                   }
               }
 
@@ -191,6 +225,7 @@ jobs:
                   MapperState.service = null
                   MapperState.gameActive = false
                   MapperState.floating?.refresh()
+                  MapperState.gamePkg = null
                   return super.onUnbind(intent)
               }
 
@@ -220,6 +255,96 @@ jobs:
                       .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
                       .build()
                   dispatchGesture(gesture, null, null)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/ShizukuHelper.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.content.pm.PackageManager
+          import rikka.shizuku.Shizuku
+
+          object ShizukuHelper {
+              const val REQ = 4321
+              private var layer: String? = null
+              private var layerPkg: String? = null
+
+              fun available(): Boolean {
+                  return try {
+                      Shizuku.pingBinder()
+                  } catch (e: Throwable) {
+                      false
+                  }
+              }
+
+              fun granted(): Boolean {
+                  return try {
+                      Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                  } catch (e: Throwable) {
+                      false
+                  }
+              }
+
+              fun request() {
+                  try {
+                      Shizuku.requestPermission(REQ)
+                  } catch (e: Throwable) {
+                  }
+              }
+
+              private fun run(cmd: String): String {
+                  return try {
+                      val m = Shizuku::class.java.getDeclaredMethod(
+                          "newProcess",
+                          Array<String>::class.java,
+                          Array<String>::class.java,
+                          String::class.java
+                      )
+                      m.isAccessible = true
+                      val p = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+                      val out = p.inputStream.bufferedReader().readText()
+                      p.waitFor()
+                      out
+                  } catch (e: Throwable) {
+                      ""
+                  }
+              }
+
+              private fun findLayer(pkg: String): String? {
+                  val out = run("dumpsys SurfaceFlinger --list 2>&1")
+                  val lines = out.lines().map { it.trim() }.filter { it.contains(pkg) }
+                  return lines.firstOrNull { it.startsWith("SurfaceView") && !it.contains("Background") }
+                      ?: lines.firstOrNull { !it.contains("Background") && !it.startsWith("Bounds") }
+              }
+
+              // Devuelve FPS reales del juego, 0 si no hay frames recientes, -1 si no encuentra la capa
+              fun readFps(pkg: String): Int {
+                  if (layerPkg != pkg || layer == null) {
+                      layer = findLayer(pkg)
+                      layerPkg = pkg
+                  }
+                  val l = layer ?: return -1
+                  val out = run("dumpsys SurfaceFlinger --latency '" + l + "' 2>&1")
+                  val times = ArrayList<Long>()
+                  val lines = out.lines()
+                  for (i in 1 until lines.size) {
+                      val parts = lines[i].trim().split(Regex("\\s+"))
+                      if (parts.size < 3) continue
+                      val t = parts[1].toLongOrNull() ?: continue
+                      if (t <= 0L || t == Long.MAX_VALUE) continue
+                      times.add(t)
+                  }
+                  if (times.size < 2) {
+                      layer = null
+                      return 0
+                  }
+                  val first = times.first()
+                  val last = times.last()
+                  if (System.nanoTime() - last > 2000000000L) return 0
+                  val span = last - first
+                  if (span <= 0L) return 0
+                  return Math.round((times.size - 1) * 1000000000.0 / span).toInt()
               }
           }
           EOF
@@ -261,6 +386,11 @@ jobs:
               private var frames = 0
               private var lastMs = 0L
               private var fps = 0
+              @Volatile private var gameFps = -1
+              @Volatile private var shizukuOk = false
+              @Volatile private var running = false
+              private var poller: Thread? = null
+              private var overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
               private val frameCb = object : Choreographer.FrameCallback {
                   override fun doFrame(frameTimeNanos: Long) {
@@ -281,12 +411,17 @@ jobs:
 
               override fun onBind(intent: Intent?): IBinder? = null
 
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  MapperState.floating?.refresh()
+                  return START_STICKY
+              }
+
               private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
               private fun newParams(w: Int, h: Int): WindowManager.LayoutParams {
                   val p = WindowManager.LayoutParams(
                       w, h,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      overlayType,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                       PixelFormat.TRANSLUCENT
                   )
@@ -296,7 +431,14 @@ jobs:
 
               override fun onCreate() {
                   super.onCreate()
-                  wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                  val svc = MapperState.service
+                  if (svc != null) {
+                      // Overlay de accesibilidad: no se oculta y no pide permiso de superposicion
+                      wm = svc.getSystemService(WINDOW_SERVICE) as WindowManager
+                      overlayType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                  } else {
+                      wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                  }
                   val size = dp(56)
                   bubbleParams = newParams(size, size)
                   bubbleParams.x = dp(16)
@@ -356,7 +498,7 @@ jobs:
                   val p = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.WRAP_CONTENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      overlayType,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
                       PixelFormat.TRANSLUCENT
                   )
@@ -368,10 +510,12 @@ jobs:
                   fps = 0
                   updateStats()
                   Choreographer.getInstance().postFrameCallback(frameCb)
+                  startPoller()
               }
 
               private fun hideStats() {
                   Choreographer.getInstance().removeFrameCallback(frameCb)
+                  stopPoller()
                   val s = stats
                   if (s != null) {
                       wm.removeView(s)
@@ -385,7 +529,41 @@ jobs:
                   val raw = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
                   val temp = "%.1f".format(raw / 10f)
                   val f = if (fps > 0) fps.toString() else "--"
-                  s.text = "FPS pantalla: " + f + "   Temp: " + temp + "°C"
+                  val head = if (gameFps >= 0) {
+                      "FPS juego: " + gameFps
+                  } else if (shizukuOk) {
+                      "FPS juego: -- (sin capa)"
+                  } else {
+                      "FPS pantalla: " + f + " (sin Shizuku)"
+                  }
+                  s.text = head + "   Temp: " + temp + "°C"
+              }
+
+              private fun startPoller() {
+                  if (poller != null) return
+                  running = true
+                  val t = Thread {
+                      while (running) {
+                          val pkg = MapperState.gamePkg
+                          shizukuOk = ShizukuHelper.granted()
+                          gameFps = if (pkg != null && shizukuOk) ShizukuHelper.readFps(pkg) else -1
+                          val s = stats
+                          s?.post { updateStats() }
+                          try {
+                              Thread.sleep(1000)
+                          } catch (e: InterruptedException) {
+                              break
+                          }
+                      }
+                  }
+                  t.start()
+                  poller = t
+              }
+
+              private fun stopPoller() {
+                  running = false
+                  poller?.interrupt()
+                  poller = null
               }
 
               private fun dragListener(): View.OnTouchListener {
@@ -564,7 +742,7 @@ jobs:
                   val p = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.MATCH_PARENT,
                       WindowManager.LayoutParams.MATCH_PARENT,
-                      WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                      overlayType,
                       WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                       PixelFormat.TRANSLUCENT
                   )
@@ -664,6 +842,7 @@ jobs:
                   row.addView(makeButton("Agregar app") {
                       startActivity(Intent(this, PickerActivity::class.java))
                   }, rowParams())
+                  row.addView(makeButton("Permiso Shizuku") { askShizuku() }, rowParams())
                   root.addView(row)
 
                   val hint = TextView(this)
@@ -723,6 +902,20 @@ jobs:
                   adapter.notifyDataSetChanged()
               }
 
+              private fun askShizuku() {
+                  if (!ShizukuHelper.available()) {
+                      Toast.makeText(this, "Abre Shizuku, inicialo (ADB o root) y vuelve a tocar este boton", Toast.LENGTH_LONG).show()
+                      val l = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                      if (l != null) startActivity(l)
+                      return
+                  }
+                  if (ShizukuHelper.granted()) {
+                      Toast.makeText(this, "Shizuku ya esta autorizado", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  ShizukuHelper.request()
+              }
+
               private fun startFloating() {
                   if (!Settings.canDrawOverlays(this)) {
                       Toast.makeText(this, "Permite mostrar sobre otras apps y vuelve a tocar el botón", Toast.LENGTH_LONG).show()
@@ -743,52 +936,4 @@ jobs:
 
           cat > app/src/main/java/com/tunombre/biblioteca/PickerActivity.kt << 'EOF'
           package com.tunombre.biblioteca
-
-          import android.app.Activity
-          import android.content.Intent
-          import android.os.Bundle
-          import android.widget.ListView
-          import android.widget.Toast
-
-          class PickerActivity : Activity() {
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  val pm = packageManager
-                  val query = Intent(Intent.ACTION_MAIN)
-                  query.addCategory(Intent.CATEGORY_LAUNCHER)
-                  val list = pm.queryIntentActivities(query, 0)
-                      .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString(), it.loadIcon(pm)) }
-                      .filter { it.pkg != packageName }
-                      .sortedBy { it.label.lowercase() }
-                      .toMutableList()
-
-                  val lv = ListView(this)
-                  lv.adapter = AppAdapter(this, list)
-                  lv.setOnItemClickListener { _, _, pos, _ ->
-                      val s = loadSaved(this)
-                      s.add(list[pos].pkg)
-                      saveSaved(this, s)
-                      Toast.makeText(this, list[pos].label + " agregada", Toast.LENGTH_SHORT).show()
-                      finish()
-                  }
-                  setContentView(lv)
-              }
-          }
-          EOF
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
-
-      - name: Compilar APK
-        run: gradle assembleDebug --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DairoMouseGG
-          path: app/build/outputs/apk/debug/*.apk
+          
