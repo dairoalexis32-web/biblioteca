@@ -467,7 +467,7 @@ jobs:
                   } else {
                       hideMenu()
                       closeMapLayer()
-                      hideStats()
+                           hideStats()
                       detachBubble()
                   }
               }
@@ -935,5 +935,4 @@ jobs:
           EOF
 
           cat > app/src/main/java/com/tunombre/biblioteca/PickerActivity.kt << 'EOF'
-          package com.tunombre.biblioteca
-          
+          package com.tunombre.biblio
