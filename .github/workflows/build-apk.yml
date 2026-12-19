@@ -102,6 +102,7 @@ jobs:
               <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
               <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
               <queries>
                   <intent>
@@ -634,6 +635,8 @@ jobs:
           import android.graphics.Typeface
           import android.graphics.ColorFilter
           import android.graphics.DashPathEffect
+          import android.graphics.LinearGradient
+          import android.graphics.Shader
           import android.graphics.Bitmap
           import android.graphics.BitmapFactory
           import android.graphics.PixelFormat
@@ -705,11 +708,12 @@ jobs:
               Color.parseColor("#BF5AF2"), Color.parseColor("#FF2D55")
           )
 
-          // Panel: imagen de fondo, borde RGB animado y arco punteado en el borde derecho
+          // Panel: imagen de fondo, tinte RGB fijo (sin círculo giratorio), borde y arco finos
           class RgbPanelBg(ctx: Context) : View(ctx) {
               private val bg: Bitmap? = BitmapFactory.decodeResource(resources, R.drawable.fondo)
+              private val light = ctx.getSharedPreferences("ajustes", Context.MODE_PRIVATE).getBoolean("light", false)
               private val shade = Paint(Paint.ANTI_ALIAS_FLAG)
-              private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
               private val edge = Paint(Paint.ANTI_ALIAS_FLAG)
               private val arc = Paint(Paint.ANTI_ALIAS_FLAG)
               private val mat = Matrix()
@@ -717,9 +721,8 @@ jobs:
               private val frame = RectF()
 
               init {
-                  shade.color = Color.parseColor("#B20B0E24")
-                  glow.style = Paint.Style.FILL
-                  glow.alpha = 90
+                  shade.color = if (light) Color.parseColor("#D0FFFFFF") else Color.parseColor("#B20B0E24")
+                  tint.alpha = 70
                   edge.style = Paint.Style.STROKE
                   arc.style = Paint.Style.STROKE
                   arc.strokeCap = Paint.Cap.ROUND
@@ -727,13 +730,14 @@ jobs:
 
               override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                   super.onSizeChanged(w, h, oldw, oldh)
+                  val dens = resources.displayMetrics.density
+                  tint.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), RGB_COLORS, null, Shader.TileMode.CLAMP)
                   val s = SweepGradient(w / 2f, h / 2f, RGB_COLORS, null)
-                  glow.shader = s
                   edge.shader = s
                   arc.shader = s
-                  edge.strokeWidth = w * 0.012f
-                  arc.strokeWidth = w * 0.012f
-                  arc.pathEffect = DashPathEffect(floatArrayOf(w * 0.04f, w * 0.03f), 0f)
+                  edge.strokeWidth = dens * 2f
+                  arc.strokeWidth = dens * 2f
+                  arc.pathEffect = DashPathEffect(floatArrayOf(dens * 6f, dens * 5f), 0f)
                   frame.set(0f, 0f, w.toFloat(), h.toFloat())
                   val cx = w * 0.2f
                   val cy = h / 2f
@@ -744,12 +748,11 @@ jobs:
               override fun onDraw(canvas: Canvas) {
                   if (bg != null) canvas.drawBitmap(bg, null, frame, null)
                   canvas.drawRect(frame, shade)
+                  canvas.drawRect(frame, tint)
                   val ang = (SystemClock.uptimeMillis() % 5000L) / 5000f * 360f
                   mat.setRotate(ang, width / 2f, height / 2f)
-                  glow.shader?.setLocalMatrix(mat)
                   edge.shader?.setLocalMatrix(mat)
                   arc.shader?.setLocalMatrix(mat)
-                  canvas.drawRect(frame, glow)
                   val h = edge.strokeWidth / 2f
                   canvas.drawRect(frame.left + h, frame.top + h, frame.right - h, frame.bottom - h, edge)
                   canvas.drawArc(oval, -45f, 90f, false, arc)
@@ -826,8 +829,8 @@ jobs:
               }
           }
 
-          // Fondo de pantalla completa: imagen + borde RGB animado (inicio de la app)
-          class RgbDrawable(private val bmp: Bitmap?) : Drawable() {
+          // Fondo de pantalla completa: imagen + borde RGB fino (inicio de la app)
+          class RgbDrawable(private val bmp: Bitmap?, private val light: Boolean, private val dens: Float) : Drawable() {
               private val border = Paint(Paint.ANTI_ALIAS_FLAG)
               private val mat = Matrix()
               private val handler = Handler(Looper.getMainLooper())
@@ -842,12 +845,13 @@ jobs:
                   super.onBoundsChange(bounds)
                   frame.set(bounds)
                   border.shader = SweepGradient(bounds.exactCenterX(), bounds.exactCenterY(), RGB_COLORS, null)
-                  border.strokeWidth = bounds.width() * 0.012f
+                  border.strokeWidth = dens * 2f
               }
 
               override fun draw(canvas: Canvas) {
                   if (bmp != null) canvas.drawBitmap(bmp, null, frame, null)
                   else canvas.drawColor(Color.parseColor("#0B0E24"))
+                  if (light) canvas.drawColor(Color.parseColor("#C8FFFFFF"))
                   val b = bounds
                   val ang = (SystemClock.uptimeMillis() % 6000L) / 6000f * 360f
                   mat.setRotate(ang, b.exactCenterX(), b.exactCenterY())
@@ -1810,8 +1814,8 @@ jobs:
                           return@setOnClickListener
                       }
                       finished = true
-                      buttons.visibility = View.GONE
-                      msg.text = "Ahora presiona la tecla para esta macro"
+                      done.visibility = View.GONE
+                      msg.text = "Presiona la tecla para esta macro, o Cancelar para salir"
                       val spec = "m" + steps.joinToString(";")
                       MapperState.pendingKey = { code ->
                           getSharedPreferences("mapa", MODE_PRIVATE).edit().putString("k" + code, spec).apply()
@@ -2096,7 +2100,7 @@ jobs:
                   super.onCreate(savedInstanceState)
                   val root = LinearLayout(this)
                   root.orientation = LinearLayout.VERTICAL
-                  root.background = RgbDrawable(android.graphics.BitmapFactory.decodeResource(resources, R.drawable.fondo))
+                  root.background = RgbDrawable(android.graphics.BitmapFactory.decodeResource(resources, R.drawable.fondo), prefs().getBoolean("light", false), resources.displayMetrics.density)
 
                   val content = FrameLayout(this)
                   pages.add(buildHome())
@@ -2539,6 +2543,19 @@ jobs:
                   c2.addView(space(1, 6))
                   c2.addView(styledButton("Activar con Shizuku", "#6B73F0") { enableAdbWifi() })
                   c2.addView(styledButton("Vincular depuración inalámbrica", "#6B73F0") { startPairing() })
+                  c2.addView(smallLabel("Tema"))
+                  c2.addView(segmented(arrayOf("Oscuro", "Claro"), if (prefs().getBoolean("light", false)) 1 else 0) { k ->
+                      prefs().edit().putBoolean("light", k == 1).apply()
+                      recreate()
+                  })
+                  c2.addView(styledButton("Quitar restricción de batería", "#6B73F0") { pedirSinRestriccion() })
+                  c2.addView(styledButton("Compartir configuración", "#6B73F0") {
+                      compartir(exportPrefs(listOf("ajustes", "mapa", "biblioteca")), "Configuración Dairo Mouse GG")
+                  })
+                  c2.addView(styledButton("Guardar mapeo", "#6B73F0") {
+                      compartir(exportPrefs(listOf("mapa")), "Mapeo Dairo Mouse GG")
+                  })
+                  c2.addView(styledButton("Importar configuración", "#6B73F0") { importarDialogo() })
                   c2.addView(smallLabel("Tamaño de juegos (se aplica al abrir la app)"))
                   c2.addView(segmented(arrayOf("Pequeño", "Normal"), if (prefs().getBoolean("cardSmall", true)) 0 else 1) { k ->
                       prefs().edit().putBoolean("cardSmall", k == 0).apply()
@@ -2605,6 +2622,85 @@ jobs:
                   } catch (e: Exception) {
                       toast("Abre Ajustes > Acerca del teléfono y toca 7 veces el número de compilación")
                   }
+              }
+
+              private fun pedirSinRestriccion() {
+                  try {
+                      startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                          android.net.Uri.parse("package:" + packageName)))
+                  } catch (e: Exception) {
+                      startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                          android.net.Uri.parse("package:" + packageName)))
+                  }
+              }
+
+              private fun compartir(texto: String, asunto: String) {
+                  val i = Intent(Intent.ACTION_SEND)
+                  i.type = "text/plain"
+                  i.putExtra(Intent.EXTRA_SUBJECT, asunto)
+                  i.putExtra(Intent.EXTRA_TEXT, texto)
+                  startActivity(Intent.createChooser(i, asunto))
+              }
+
+              private fun exportPrefs(names: List<String>): String {
+                  val root = org.json.JSONObject()
+                  for (name in names) {
+                      val obj = org.json.JSONObject()
+                      for ((k, v) in getSharedPreferences(name, MODE_PRIVATE).all) {
+                          val item = org.json.JSONObject()
+                          when (v) {
+                              is Boolean -> { item.put("t", "b"); item.put("v", v) }
+                              is Int -> { item.put("t", "i"); item.put("v", v) }
+                              is String -> { item.put("t", "s"); item.put("v", v) }
+                              is Set<*> -> { item.put("t", "set"); item.put("v", org.json.JSONArray(v.map { it.toString() })) }
+                          }
+                          obj.put(k, item)
+                      }
+                      root.put(name, obj)
+                  }
+                  return root.toString(2)
+              }
+
+              private fun importPrefs(text: String) {
+                  val root = org.json.JSONObject(text)
+                  for (name in root.keys()) {
+                      val obj = root.getJSONObject(name)
+                      val ed = getSharedPreferences(name, MODE_PRIVATE).edit()
+                      ed.clear()
+                      for (k in obj.keys()) {
+                          val item = obj.getJSONObject(k)
+                          when (item.optString("t")) {
+                              "b" -> ed.putBoolean(k, item.getBoolean("v"))
+                              "i" -> ed.putInt(k, item.getInt("v"))
+                              "s" -> ed.putString(k, item.getString("v"))
+                              "set" -> {
+                                  val arr = item.getJSONArray("v")
+                                  val set = HashSet<String>()
+                                  for (i in 0 until arr.length()) set.add(arr.getString(i))
+                                  ed.putStringSet(k, set)
+                              }
+                          }
+                      }
+                      ed.apply()
+                  }
+              }
+
+              private fun importarDialogo() {
+                  val edit = styledEdit("Pega aquí la configuración")
+                  android.app.AlertDialog.Builder(this)
+                      .setTitle("Importar configuración")
+                      .setView(edit)
+                      .setPositiveButton("Importar") { _, _ ->
+                          try {
+                              importPrefs(edit.text.toString())
+                              toast("Configuración importada")
+                              recreate()
+                          } catch (e: Exception) {
+                              toast("Texto no válido")
+                          }
+                      }
+                      .setNegativeButton("Cancelar", null)
+                      .show()
               }
 
               private fun startPairing() {
