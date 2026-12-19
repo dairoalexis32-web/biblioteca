@@ -1,0 +1,2999 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Crear proyecto Android
+        run: |
+          mkdir -p app/src/main/java/com/tunombre/biblioteca
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/res/values
+          cp .github/icono.png app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+          cat > app/src/main/res/values/strings.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="mapper_desc">Permite que Dairo Mouse GG convierta las teclas de tu teclado en toques en la pantalla.</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/xml/mapper_config.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:accessibilityFlags="flagRequestFilterKeyEvents|flagRetrieveInteractiveWindows"
+              android:canRetrieveWindowContent="true"
+              android:canRequestFilterKeyEvents="true"
+              android:canPerformGestures="true"
+              android:notificationTimeout="100"
+              android:description="@string/mapper_desc" />
+          EOF
+
+          cat > settings.gradle.kts << 'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral(); maven { url = uri("https://jitpack.io") } }
+          }
+          rootProject.name = "Biblioteca"
+          include(":app")
+          EOF
+
+          cat > gradle.properties << 'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
+          cat > build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > app/build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.tunombre.biblioteca"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.tunombre.biblioteca"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 8
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("dev.rikka.shizuku:api:13.1.5")
+              implementation("dev.rikka.shizuku:provider:13.1.5")
+          implementation("androidx.core:core-ktx:1.13.1")
+          implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+          implementation("org.conscrypt:conscrypt-android:2.5.3")
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.HOME" />
+                  </intent>
+                  <package android:name="moe.shizuku.privileged.api" />
+              </queries>
+              <application
+                  android:allowBackup="true"
+                  android:label="Dairo Mouse GG"
+                  android:icon="@mipmap/ic_launcher"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:label="Dairo Mouse GG"
+                      android:screenOrientation="landscape"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <activity
+                      android:name=".PickerActivity"
+                      android:label="Elegir app"
+                      android:screenOrientation="landscape" />
+                  <service
+                      android:name=".FloatingService"
+                      android:label="Dairo Mouse GG"
+                      android:exported="false" />
+                  <service
+                      android:name=".MapperService"
+                      android:label="Dairo Mouse GG"
+                      android:exported="false"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/mapper_config" />
+                  </service>
+                  <service android:name=".PairingService" android:exported="false" />
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="${applicationId}.shizuku"
+                      android:multiprocess="false"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/MapperService.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.accessibilityservice.AccessibilityService
+          import android.accessibilityservice.GestureDescription
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Path
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.KeyEvent
+          import android.view.accessibility.AccessibilityEvent
+          import android.view.accessibility.AccessibilityWindowInfo
+          import android.view.inputmethod.InputMethodManager
+          import android.widget.Toast
+
+          object MapperState {
+              var service: MapperService? = null
+              var floating: FloatingService? = null
+              var pendingKey: ((Int) -> Unit)? = null
+              var enabled: Boolean = true
+              var gameActive: Boolean = false
+              var gamePkg: String? = null
+              var floatingEnabled: Boolean = true
+          }
+
+          class MapperService : AccessibilityService() {
+
+              private val handler = Handler(Looper.getMainLooper())
+              private var hidePending = false
+              private var windowsOk = false
+
+              private var unknownApp = false
+
+              private val hideRunnable = Runnable {
+                  hidePending = false
+                  val pkgs = visibleAppPackages()
+                  val saved = savedPkgs()
+                  if (pkgs.any { saved.contains(it) }) return@Runnable
+                  if (unknownApp) return@Runnable
+                  if (windowsOk && pkgs.isEmpty()) return@Runnable
+                  setActive(null)
+              }
+
+              override fun onServiceConnected() {
+                  super.onServiceConnected()
+                  MapperState.service = this
+              }
+
+              private fun savedPkgs(): Set<String> {
+                  return getSharedPreferences("biblioteca", Context.MODE_PRIVATE)
+                      .getStringSet("pkgs", emptySet()) ?: emptySet()
+              }
+
+              override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+                  if (event == null) return
+                  val t = event.eventType
+                  if (t != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && t != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return
+                  val pkg = event.packageName?.toString()
+                  if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && pkg != null && savedPkgs().contains(pkg)) {
+                      cancelHide()
+                      if (!MapperState.gameActive || MapperState.gamePkg != pkg || MapperState.floating == null) setActive(pkg)
+                      return
+                  }
+                  evaluate(pkg)
+              }
+
+              // Revisa TODAS las ventanas de apps visibles (pantalla completa, ventana flotante o dividida).
+              // El boton se muestra si alguna es un juego guardado; los paneles del sistema no cuentan.
+              private fun evaluate(eventPkg: String?) {
+                  var pkgs = visibleAppPackages()
+                  if (!windowsOk && eventPkg != null && eventPkg != "com.android.systemui" && eventPkg != "android" &&
+                      !isKeyboard(eventPkg) && isRealApp(eventPkg)
+                  ) {
+                      pkgs = listOf(eventPkg)
+                  }
+                  val saved = savedPkgs()
+                  val game = pkgs.firstOrNull { saved.contains(it) }
+                  if (game != null) {
+                      cancelHide()
+                      if (!MapperState.gameActive || MapperState.gamePkg != game || MapperState.floating == null) setActive(game)
+                      return
+                  }
+                  if (pkgs.isEmpty() || unknownApp) return
+                  if (MapperState.gameActive && !hidePending) {
+                      hidePending = true
+                      handler.postDelayed(hideRunnable, 700)
+                  }
+              }
+
+              private fun cancelHide() {
+                  handler.removeCallbacks(hideRunnable)
+                  hidePending = false
+              }
+
+              private fun visibleAppPackages(): List<String> {
+                  val out = ArrayList<String>()
+                  unknownApp = false
+                  try {
+                      val list = windows
+                      windowsOk = list.isNotEmpty()
+                      for (w in list) {
+                          if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                          val root = w.root
+                          if (root == null) {
+                              unknownApp = true
+                              continue
+                          }
+                          val p = root.packageName?.toString()
+                          root.recycle()
+                          if (p == null) {
+                              unknownApp = true
+                              continue
+                          }
+                          if (p == "com.android.systemui" || p == "android" || isKeyboard(p)) continue
+                          out.add(p)
+                      }
+                  } catch (e: Exception) {
+                  }
+                  return out
+              }
+
+              private fun setActive(pkg: String?) {
+                  MapperState.gameActive = pkg != null
+                  MapperState.gamePkg = pkg
+                  if (pkg != null) ensureFloating()
+                  MapperState.floating?.refresh()
+              }
+
+              private fun isRealApp(pkg: String): Boolean {
+                  if (packageManager.getLaunchIntentForPackage(pkg) != null) return true
+                  val home = Intent(Intent.ACTION_MAIN)
+                  home.addCategory(Intent.CATEGORY_HOME)
+                  return packageManager.queryIntentActivities(home, 0).any { it.activityInfo.packageName == pkg }
+              }
+
+              private fun isKeyboard(pkg: String): Boolean {
+                  val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                  return imm.enabledInputMethodList.any { it.packageName == pkg }
+              }
+
+              private fun ensureFloating() {
+                  if (MapperState.floating != null) return
+                  if (!MapperState.floatingEnabled) return
+                  try {
+                      startService(Intent(this, FloatingService::class.java))
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "No se pudo iniciar el boton flotante", Toast.LENGTH_SHORT).show()
+                  }
+              }
+
+              override fun onInterrupt() {}
+
+              override fun onUnbind(intent: Intent?): Boolean {
+                  cancelHide()
+                  MapperState.service = null
+                  MapperState.gameActive = false
+                  MapperState.gamePkg = null
+                  MapperState.floating?.refresh()
+                  return super.onUnbind(intent)
+              }
+
+              override fun onKeyEvent(event: KeyEvent): Boolean {
+                  val pending = MapperState.pendingKey
+                  if (pending != null) {
+                      if (event.action == KeyEvent.ACTION_DOWN) {
+                          MapperState.pendingKey = null
+                          pending(event.keyCode)
+                      }
+                      return true
+                  }
+                  if (!MapperState.enabled || !MapperState.gameActive) return false
+                  val saved = getSharedPreferences("mapa", Context.MODE_PRIVATE)
+                      .getString("k" + event.keyCode, null) ?: return false
+                  if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                      if (saved.startsWith("m")) {
+                          playMacro(saved)
+                      } else {
+                          val parts = saved.split(",")
+                          tap(parts[0].toFloat(), parts[1].toFloat())
+                      }
+                  }
+                  return true
+              }
+
+              private var macroRunning = false
+
+              // Formato: m + "x,y,retardoMs;x,y,retardoMs;..." (retardo = tiempo desde el toque anterior)
+              private fun playMacro(spec: String) {
+                  if (macroRunning) return
+                  macroRunning = true
+                  var t = 0L
+                  for (step in spec.substring(1).split(";")) {
+                      val p = step.split(",")
+                      if (p.size < 3) continue
+                      val x = p[0].toFloat()
+                      val y = p[1].toFloat()
+                      t += p[2].toLong()
+                      handler.postDelayed({ tap(x, y) }, t)
+                  }
+                  handler.postDelayed({ macroRunning = false }, t + 150L)
+              }
+
+              private fun tap(x: Float, y: Float) {
+                  val path = Path()
+                  path.moveTo(x, y)
+                  val gesture = GestureDescription.Builder()
+                      .addStroke(GestureDescription.StrokeDescription(path, 0, getSharedPreferences("ajustes", Context.MODE_PRIVATE).getInt("tapMs", 60).toLong()))
+                      .build()
+                  dispatchGesture(gesture, null, null)
+                  MapperState.floating?.showTouchDot(x, y)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/ShizukuHelper.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.content.pm.PackageManager
+          import rikka.shizuku.Shizuku
+
+          object ShizukuHelper {
+              const val REQ = 4321
+              @Volatile var lastInfo: String = ""
+              private var lastErr: String = ""
+
+              // Metodo 1: --latency. Metodo 2: --timestats (mas moderno, para Android 12+)
+              private var mode = 0
+              private var latFails = 0
+              private var layer: String? = null
+              private var layerPkg: String? = null
+              private var misses = 0
+
+              private var tsEnabled = false
+              private var tsPkg: String? = null
+              private var tsPrevTime = 0L
+              private val tsPrev = HashMap<String, Long>()
+
+              fun available(): Boolean {
+                  return try {
+                      Shizuku.pingBinder()
+                  } catch (e: Throwable) {
+                      false
+                  }
+              }
+
+              fun granted(): Boolean {
+                  return try {
+                      Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                  } catch (e: Throwable) {
+                      false
+                  }
+              }
+
+              fun request() {
+                  try {
+                      Shizuku.requestPermission(REQ)
+                  } catch (e: Throwable) {
+                  }
+              }
+
+              private fun run(cmd: String): String {
+                  return try {
+                      val m = Shizuku::class.java.getDeclaredMethod(
+                          "newProcess",
+                          Array<String>::class.java,
+                          Array<String>::class.java,
+                          String::class.java
+                      )
+                      m.isAccessible = true
+                      val p = m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
+                      val out = p.inputStream.bufferedReader().readText()
+                      p.waitFor()
+                      lastErr = ""
+                      out
+                  } catch (e: Throwable) {
+                      val c = e.cause ?: e
+                      lastErr = (c.javaClass.simpleName + " " + (c.message ?: "")).take(70)
+                      ""
+                  }
+              }
+
+              fun exec(cmd: String): String {
+                  return run(cmd + " 2>&1")
+              }
+
+              fun getSetting(ns: String, key: String): String {
+                  return run("settings get " + ns + " " + key + " 2>&1").trim()
+              }
+
+              fun putSetting(ns: String, key: String, value: String) {
+                  run("settings put " + ns + " " + key + " " + value + " 2>&1")
+              }
+
+              fun delSetting(ns: String, key: String) {
+                  run("settings delete " + ns + " " + key + " 2>&1")
+              }
+
+              // ---------- Metodo 1: --latency ----------
+
+              private fun candidates(pkg: String): List<String> {
+                  val out = run("dumpsys SurfaceFlinger --list 2>&1")
+                  val all = out.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                  val mine = all.filter { it.contains(pkg) && !it.contains("Background") && !it.startsWith("Bounds") }
+                  if (mine.isEmpty()) {
+                      lastInfo = if (all.isEmpty()) {
+                          if (lastErr.isNotEmpty()) lastErr else "Shizuku no responde"
+                      } else {
+                          "no hay capa del juego"
+                      }
+                      return emptyList()
+                  }
+                  return mine.filter { it.startsWith("SurfaceView") } + mine.filter { !it.startsWith("SurfaceView") }
+              }
+
+              private fun frames(l: String): List<Long> {
+                  val out = run("dumpsys SurfaceFlinger --latency '" + l + "' 2>&1")
+                  val lines = out.lines()
+                  for (c in intArrayOf(1, 2, 0)) {
+                      val times = ArrayList<Long>()
+                      for (i in 1 until lines.size) {
+                          val parts = lines[i].trim().split(Regex("\\s+"))
+                          if (parts.size < 3) continue
+                          val t = parts[c].toLongOrNull() ?: continue
+                          if (t <= 0L || t == Long.MAX_VALUE) continue
+                          times.add(t)
+                      }
+                      if (times.size >= 2) return times
+                  }
+                  return emptyList()
+              }
+
+              // -1 = no hay capa, -2 = las capas no dan frames, 0 o mas = FPS
+              private fun latencyFps(pkg: String): Int {
+                  if (layerPkg != pkg) {
+                      layer = null
+                      layerPkg = pkg
+                      misses = 0
+                  }
+                  var times: List<Long> = emptyList()
+                  val cached = layer
+                  if (cached != null) {
+                      times = frames(cached)
+                  } else {
+                      val list = candidates(pkg)
+                      if (list.isEmpty()) return -1
+                      var bestName: String? = null
+                      for (c in list) {
+                          val t = frames(c)
+                          if (t.size >= 2 && (times.isEmpty() || t.last() > times.last())) {
+                              times = t
+                              bestName = c
+                          }
+                      }
+                      layer = bestName
+                      if (bestName == null) {
+                          lastInfo = "las capas no dan frames"
+                          return -2
+                      }
+                  }
+                  if (times.size < 2) {
+                      misses++
+                      if (misses >= 3) {
+                          layer = null
+                          misses = 0
+                      }
+                      lastInfo = "sin frames recientes"
+                      return 0
+                  }
+                  misses = 0
+                  val first = times.first()
+                  val last = times.last()
+                  val age = System.nanoTime() - last
+                  if (age in 2000000000L..600000000000L) {
+                      lastInfo = "ultimo frame hace " + (age / 1000000L) + " ms"
+                      return 0
+                  }
+                  val span = last - first
+                  if (span <= 0L) return 0
+                  lastInfo = ""
+                  return Math.round((times.size - 1) * 1000000000.0 / span).toInt()
+              }
+
+              // ---------- Metodo 2: --timestats (cuenta frames por capa) ----------
+
+              private fun timestatsFps(pkg: String): Int {
+                  if (!tsEnabled) {
+                      run("dumpsys SurfaceFlinger --timestats -enable 2>&1")
+                      tsEnabled = true
+                      tsPrev.clear()
+                      tsPrevTime = 0L
+                  }
+                  val out = run("dumpsys SurfaceFlinger --timestats -dump -maxlayers 100 2>&1")
+                  val now = System.nanoTime()
+                  if (!out.contains("layerName")) {
+                      lastInfo = if (lastErr.isNotEmpty()) lastErr else "timestats sin datos"
+                      return -1
+                  }
+                  val counts = HashMap<String, Long>()
+                  val blocks = out.split("layerName = ")
+                  for (i in 1 until blocks.size) {
+                      val b = blocks[i]
+                      val name = b.substringBefore("\n").trim()
+                      if (!name.contains(pkg)) continue
+                      val m = Regex("totalFrames\\s*=\\s*(\\d+)").find(b) ?: continue
+                      counts[name] = m.groupValues[1].toLong()
+                  }
+                  if (counts.isEmpty()) {
+                      lastInfo = "timestats: no hay capa del juego"
+                      tsPrevTime = 0L
+                      return -1
+                  }
+                  if (tsPrevTime == 0L || tsPkg != pkg) {
+                      tsPkg = pkg
+                      tsPrev.clear()
+                      tsPrev.putAll(counts)
+                      tsPrevTime = now
+                      lastInfo = "midiendo..."
+                      return 0
+                  }
+                  val dt = (now - tsPrevTime) / 1000000000.0
+                  var best = 0.0
+                  for ((k, v) in counts) {
+                      val p = tsPrev[k] ?: continue
+                      val d = v - p
+                      if (d > 0L && dt > 0.0) {
+                          val f = d / dt
+                          if (f > best) best = f
+                      }
+                  }
+                  tsPrev.clear()
+                  tsPrev.putAll(counts)
+                  tsPrevTime = now
+                  if (best <= 0.0) {
+                      lastInfo = "sin frames nuevos"
+                      return 0
+                  }
+                  lastInfo = ""
+                  return Math.round(best).toInt()
+              }
+
+              // FPS reales del juego. -1 = no disponible, 0 = sin frames
+              fun readFps(pkg: String): Int {
+                  if (mode != 2) {
+                      val r = latencyFps(pkg)
+                      if (r >= 0) {
+                          mode = 1
+                          latFails = 0
+                          return r
+                      }
+                      if (r == -1) return -1
+                      latFails++
+                      if (latFails < 2) return -1
+                      mode = 2
+                  }
+                  return timestatsFps(pkg)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/Widgets.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.content.Context
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Matrix
+          import android.graphics.Paint
+          import android.graphics.Path
+          import android.graphics.SweepGradient
+          import android.graphics.Typeface
+          import android.graphics.ColorFilter
+          import android.graphics.DashPathEffect
+          import android.graphics.PixelFormat
+          import android.graphics.Rect
+          import android.graphics.drawable.Drawable
+          import android.os.Handler
+          import android.os.Looper
+          import android.graphics.RectF
+          import android.os.SystemClock
+          import android.view.View
+
+          // Boton flotante GG: anillo RGB que gira suave, centro oscuro y discreto
+          class RgbBubble(ctx: Context) : View(ctx) {
+              private val ring = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val mat = Matrix()
+              private var shader: SweepGradient? = null
+
+              init {
+                  ring.style = Paint.Style.STROKE
+                  glow.style = Paint.Style.STROKE
+                  fill.style = Paint.Style.FILL
+                  fill.color = Color.parseColor("#E8090A16")
+                  txt.color = Color.WHITE
+                  txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                  txt.textAlign = Paint.Align.CENTER
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  val colors = intArrayOf(
+                      Color.parseColor("#FF2D55"), Color.parseColor("#FF9F0A"), Color.parseColor("#FFE60A"),
+                      Color.parseColor("#30D158"), Color.parseColor("#0AE4FF"), Color.parseColor("#5E5CE6"),
+                      Color.parseColor("#BF5AF2"), Color.parseColor("#FF2D55")
+                  )
+                  val s = SweepGradient(w / 2f, h / 2f, colors, null)
+                  shader = s
+                  ring.shader = s
+                  glow.shader = s
+                  ring.strokeWidth = w * 0.07f
+                  glow.strokeWidth = w * 0.15f
+                  glow.alpha = 60
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val cx = w / 2f
+                  val cy = h / 2f
+                  val r = Math.min(w, h) / 2f - glow.strokeWidth / 2f
+                  val ang = (SystemClock.uptimeMillis() % 4000L) / 4000f * 360f
+                  mat.setRotate(ang, cx, cy)
+                  shader?.setLocalMatrix(mat)
+                  canvas.drawCircle(cx, cy, r, glow)
+                  canvas.drawCircle(cx, cy, r, fill)
+                  canvas.drawCircle(cx, cy, r, ring)
+                  txt.textSize = r * 0.85f
+                  val ty = cy - (txt.descent() + txt.ascent()) / 2f
+                  canvas.drawText("GG", cx, ty, txt)
+                  postInvalidateDelayed(60)
+              }
+          }
+
+          val RGB_COLORS = intArrayOf(
+              Color.parseColor("#FF2D55"), Color.parseColor("#FF9F0A"), Color.parseColor("#FFE60A"),
+              Color.parseColor("#30D158"), Color.parseColor("#0AE4FF"), Color.parseColor("#5E5CE6"),
+              Color.parseColor("#BF5AF2"), Color.parseColor("#FF2D55")
+          )
+
+          // Fondo RGB animado del panel: degradado que gira y arco punteado en el borde derecho
+          class RgbPanelBg(ctx: Context) : View(ctx) {
+              private val base = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val arc = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val mat = Matrix()
+              private val path = Path()
+              private val oval = RectF()
+
+              init {
+                  base.color = Color.parseColor("#F00B0E24")
+                  glow.style = Paint.Style.FILL
+                  glow.alpha = 110
+                  arc.style = Paint.Style.STROKE
+                  arc.strokeCap = Paint.Cap.ROUND
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  val s = SweepGradient(w / 2f, h / 2f, RGB_COLORS, null)
+                  glow.shader = s
+                  arc.shader = s
+                  val rr = 0f
+                  path.reset()
+                  path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                      floatArrayOf(0f, 0f, rr, rr, rr, rr, 0f, 0f), Path.Direction.CW)
+                  arc.strokeWidth = w * 0.012f
+                  arc.pathEffect = DashPathEffect(floatArrayOf(w * 0.04f, w * 0.03f), 0f)
+                  val cx = w * 0.2f
+                  val cy = h / 2f
+                  val R = h * 0.75f
+                  oval.set(cx - R, cy - R, cx + R, cy + R)
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  canvas.drawPath(path, base)
+                  val ang = (SystemClock.uptimeMillis() % 5000L) / 5000f * 360f
+                  mat.setRotate(ang, width / 2f, height / 2f)
+                  glow.shader?.setLocalMatrix(mat)
+                  arc.shader?.setLocalMatrix(mat)
+                  canvas.drawPath(path, glow)
+                  canvas.drawArc(oval, -45f, 90f, false, arc)
+                  postInvalidateDelayed(50)
+              }
+          }
+
+          // Boton hexagonal con borde RGB giratorio
+          class HexButtonRgb(ctx: Context, private val symbol: String) : View(ctx) {
+              private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val path = Path()
+              private val mat = Matrix()
+
+              init {
+                  stroke.style = Paint.Style.STROKE
+                  fill.style = Paint.Style.FILL
+                  fill.color = Color.parseColor("#E81A1D4F")
+                  txt.color = Color.WHITE
+                  txt.textAlign = Paint.Align.CENTER
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  stroke.shader = SweepGradient(w / 2f, h / 2f, RGB_COLORS, null)
+                  stroke.strokeWidth = w * 0.06f
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val cx = w / 2f
+                  val cy = h / 2f
+                  val r = Math.min(w, h) / 2f - stroke.strokeWidth
+                  val ang = (SystemClock.uptimeMillis() % 4000L) / 4000f * 360f
+                  mat.setRotate(ang, cx, cy)
+                  stroke.shader?.setLocalMatrix(mat)
+                  path.reset()
+                  for (i in 0 until 6) {
+                      val a = Math.toRadians((60 * i - 90).toDouble())
+                      val x = cx + (r * Math.cos(a)).toFloat()
+                      val y = cy + (r * Math.sin(a)).toFloat()
+                      if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                  }
+                  path.close()
+                  canvas.drawPath(path, fill)
+                  canvas.drawPath(path, stroke)
+                  txt.textSize = r * 0.9f
+                  val ty = cy - (txt.descent() + txt.ascent()) / 2f
+                  canvas.drawText(symbol, cx, ty, txt)
+                  postInvalidateDelayed(50)
+              }
+          }
+
+          // Fondo RGB animado de pantalla completa (inicio de la app)
+          class RgbDrawable : Drawable() {
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val mat = Matrix()
+              private val handler = Handler(Looper.getMainLooper())
+              private val tick = Runnable { invalidateSelf() }
+
+              override fun onBoundsChange(bounds: Rect) {
+                  super.onBoundsChange(bounds)
+                  paint.shader = SweepGradient(bounds.exactCenterX(), bounds.exactCenterY(), RGB_COLORS, null)
+              }
+
+              override fun draw(canvas: Canvas) {
+                  val b = bounds
+                  val ang = (SystemClock.uptimeMillis() % 6000L) / 6000f * 360f
+                  mat.setRotate(ang, b.exactCenterX(), b.exactCenterY())
+                  paint.shader?.setLocalMatrix(mat)
+                  canvas.drawRect(b, paint)
+                  handler.removeCallbacks(tick)
+                  handler.postDelayed(tick, 50)
+              }
+
+              override fun setAlpha(alpha: Int) {}
+              override fun setColorFilter(colorFilter: ColorFilter?) {}
+              override fun getOpacity(): Int = PixelFormat.OPAQUE
+          }
+
+          // Boton hexagonal del panel lateral
+          class HexButton(ctx: Context, private val symbol: String) : View(ctx) {
+              private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val path = Path()
+
+              init {
+                  stroke.style = Paint.Style.STROKE
+                  stroke.color = Color.parseColor("#7C84FF")
+                  fill.style = Paint.Style.FILL
+                  fill.color = Color.parseColor("#26285E")
+                  txt.color = Color.WHITE
+                  txt.textAlign = Paint.Align.CENTER
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val cx = w / 2f
+                  val cy = h / 2f
+                  val r = Math.min(w, h) / 2f - 4f
+                  stroke.strokeWidth = w * 0.05f
+                  path.reset()
+                  for (i in 0 until 6) {
+                      val a = Math.toRadians((60 * i - 90).toDouble())
+                      val x = cx + (r * Math.cos(a)).toFloat()
+                      val y = cy + (r * Math.sin(a)).toFloat()
+                      if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                  }
+                  path.close()
+                  canvas.drawPath(path, fill)
+                  canvas.drawPath(path, stroke)
+                  txt.textSize = r * 0.9f
+                  val ty = cy - (txt.descent() + txt.ascent()) / 2f
+                  canvas.drawText(symbol, cx, ty, txt)
+              }
+          }
+          EOF
+
+
+          cat > app/src/main/java/com/tunombre/biblioteca/FloatingService.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Service
+          import android.content.Intent
+          import android.content.IntentFilter
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.os.BatteryManager
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.provider.Settings
+          import android.view.Choreographer
+          import android.view.Gravity
+          import android.view.KeyEvent
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.WindowManager
+          import android.widget.Button
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.Switch
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class FloatingService : Service() {
+              private lateinit var wm: WindowManager
+              private lateinit var bubbleParams: WindowManager.LayoutParams
+              private lateinit var bubble: RgbBubble
+              private var bubbleAdded = false
+              private var menu: View? = null
+              private var settingsPanel: View? = null
+              private var mapLayer: FrameLayout? = null
+              private var stats: TextView? = null
+              private var statsWanted = false
+              private var frames = 0
+              private var lastMs = 0L
+              private var fps = 0
+              private var hzApplied = false
+              private var lastOutsideHide = 0L
+              private val handler = Handler(Looper.getMainLooper())
+              private var overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+              private val pointerRunnable = Runnable { applyPointer() }
+
+              private val frameCb = object : Choreographer.FrameCallback {
+                  override fun doFrame(frameTimeNanos: Long) {
+                      if (stats == null) return
+                      frames++
+                      val now = frameTimeNanos / 1000000L
+                      if (lastMs == 0L) lastMs = now
+                      val dt = now - lastMs
+                      if (dt >= 500L) {
+                          fps = (frames * 1000L / dt).toInt()
+                          frames = 0
+                          lastMs = now
+                          updateStats()
+                      }
+                      Choreographer.getInstance().postFrameCallback(this)
+                  }
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  MapperState.floating?.refresh()
+                  return START_STICKY
+              }
+
+              private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+              private fun prefs() = getSharedPreferences("ajustes", MODE_PRIVATE)
+
+              private fun rounded(color: String, radius: Int): GradientDrawable {
+                  val g = GradientDrawable()
+                  g.setColor(Color.parseColor(color))
+                  g.cornerRadius = dp(radius).toFloat()
+                  return g
+              }
+
+              private fun newParams(w: Int, h: Int): WindowManager.LayoutParams {
+                  val p = WindowManager.LayoutParams(
+                      w, h,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.START
+                  return p
+              }
+
+              override fun onCreate() {
+                  super.onCreate()
+                  val svc = MapperState.service
+                  if (svc != null) {
+                      // Overlay de accesibilidad: no se oculta y no pide permiso de superposicion
+                      wm = svc.getSystemService(WINDOW_SERVICE) as WindowManager
+                      overlayType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                  } else {
+                      wm = getSystemService(WINDOW_SERVICE) as WindowManager
+                  }
+                  val size = dp(48)
+                  bubbleParams = newParams(size, size)
+                  bubbleParams.x = dp(16)
+                  bubbleParams.y = dp(24)
+
+                  val b = RgbBubble(this)
+                  b.alpha = prefs().getInt("logoAlpha", 70) / 100f
+                  b.setOnTouchListener(dragListener())
+                  bubble = b
+
+                  MapperState.floating = this
+                  refresh()
+              }
+
+              fun refresh() {
+                  if (MapperState.gameActive) {
+                      attachBubble()
+                      if (statsWanted) showStats() else hideStats()
+                      if (!hzApplied) applyHz(false)
+                  } else {
+                      hidePanels()
+                      closeMapLayer()
+                      hideStats()
+                      detachBubble()
+                      if (hzApplied) restoreHz()
+                  }
+              }
+
+              private fun attachBubble() {
+                  if (bubbleAdded) return
+                  try {
+                      wm.addView(bubble, bubbleParams)
+                      bubbleAdded = true
+                      wakeBubble()
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Falta el permiso de mostrar sobre otras apps", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun detachBubble() {
+                  if (!bubbleAdded) return
+                  try {
+                      wm.removeView(bubble)
+                  } catch (e: Exception) {
+                  }
+                  bubbleAdded = false
+              }
+
+              // ---------- Punto de contacto ----------
+
+              fun showTouchDot(x: Float, y: Float) {
+                  if (!prefs().getBoolean("touchDots", false)) return
+                  handler.post {
+                      try {
+                          val d = dp(30)
+                          val v = View(this)
+                          val g = GradientDrawable()
+                          g.shape = GradientDrawable.OVAL
+                          g.setColor(Color.parseColor("#6600E5FF"))
+                          g.setStroke(dp(2), Color.WHITE)
+                          v.background = g
+                          val p = WindowManager.LayoutParams(
+                              d, d,
+                              overlayType,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                  WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                                  WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                              PixelFormat.TRANSLUCENT
+                          )
+                          p.gravity = Gravity.TOP or Gravity.START
+                          p.x = (x - d / 2f).toInt()
+                          p.y = (y - d / 2f).toInt()
+                          wm.addView(v, p)
+                          handler.postDelayed({
+                              try {
+                                  wm.removeView(v)
+                              } catch (e: Exception) {
+                              }
+                          }, 250)
+                      } catch (e: Exception) {
+                      }
+                  }
+              }
+
+              // ---------- Estadisticas (Hz y temperatura) ----------
+
+              private fun showStats() {
+                  if (stats != null) return
+                  val t = TextView(this)
+                  t.setTextColor(Color.parseColor("#7CFFB2"))
+                  t.textSize = 12f
+                  t.background = rounded("#99000000", 10)
+                  t.setPadding(dp(10), dp(4), dp(10), dp(4))
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      WindowManager.LayoutParams.WRAP_CONTENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                  wm.addView(t, p)
+                  stats = t
+                  frames = 0
+                  lastMs = 0L
+                  fps = 0
+                  updateStats()
+                  Choreographer.getInstance().postFrameCallback(frameCb)
+              }
+
+              private fun hideStats() {
+                  Choreographer.getInstance().removeFrameCallback(frameCb)
+                  val s = stats
+                  if (s != null) {
+                      try {
+                          wm.removeView(s)
+                      } catch (e: Exception) {
+                      }
+                      stats = null
+                  }
+              }
+
+              private fun updateStats() {
+                  val s = stats ?: return
+                  val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                  val raw = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+                  val temp = "%.1f".format(raw / 10f)
+                  val f = if (fps > 0) fps.toString() else "--"
+                  s.text = "Pantalla: " + f + " Hz   Temp: " + temp + "°C"
+              }
+
+              // ---------- Tasa de refresco forzada (Shizuku) ----------
+
+              private fun applyHz(notify: Boolean) {
+                  val p = prefs()
+                  val hz = p.getInt("hz", 0)
+                  if (hz <= 0) return
+                  if (p.getBoolean("compat", false) || !ShizukuHelper.granted()) {
+                      if (notify) Toast.makeText(this, "Activa Shizuku para forzar la frecuencia", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  hzApplied = true
+                  Thread {
+                      val pr = prefs()
+                      if (!pr.contains("hz_orig_min")) {
+                          pr.edit()
+                              .putString("hz_orig_min", ShizukuHelper.getSetting("system", "min_refresh_rate"))
+                              .putString("hz_orig_peak", ShizukuHelper.getSetting("system", "peak_refresh_rate"))
+                              .apply()
+                      }
+                      ShizukuHelper.putSetting("system", "min_refresh_rate", hz.toString() + ".0")
+                      ShizukuHelper.putSetting("system", "peak_refresh_rate", hz.toString() + ".0")
+                  }.start()
+              }
+
+              private fun restoreHz() {
+                  hzApplied = false
+                  val p = prefs()
+                  if (!p.contains("hz_orig_min")) return
+                  val oMin = p.getString("hz_orig_min", "null") ?: "null"
+                  val oPeak = p.getString("hz_orig_peak", "null") ?: "null"
+                  p.edit().remove("hz_orig_min").remove("hz_orig_peak").apply()
+                  Thread {
+                      restoreOne("min_refresh_rate", oMin)
+                      restoreOne("peak_refresh_rate", oPeak)
+                  }.start()
+              }
+
+              private fun restoreOne(key: String, old: String) {
+                  if (old == "null" || old.isEmpty()) {
+                      ShizukuHelper.delSetting("system", key)
+                  } else {
+                      ShizukuHelper.putSetting("system", key, old)
+                  }
+              }
+
+              // ---------- Mouse (sensibilidad, tamano y color del puntero) ----------
+
+              private fun schedulePointer() {
+                  handler.removeCallbacks(pointerRunnable)
+                  handler.postDelayed(pointerRunnable, 600)
+              }
+
+              private fun applyPointer() {
+                  val p = prefs()
+                  if (p.getBoolean("compat", false) || !ShizukuHelper.granted()) {
+                      Toast.makeText(this, "Activa Shizuku para cambiar el mouse", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  val speed = Math.round(-7.0 + p.getInt("sens", 5) * 1.4).toInt()
+                  val scale = 1.0 + 0.5 * p.getInt("ptrSize", 0)
+                  val fill = p.getInt("ptrStyle", 0)
+                  Thread {
+                      ShizukuHelper.putSetting("system", "pointer_speed", speed.toString())
+                      ShizukuHelper.putSetting("system", "pointer_scale", scale.toString())
+                      ShizukuHelper.putSetting("system", "pointer_fill_style", fill.toString())
+                  }.start()
+              }
+
+              // ---------- Arrastrar el boton ----------
+
+              private fun dragListener(): View.OnTouchListener {
+                  return object : View.OnTouchListener {
+                      var startX = 0
+                      var startY = 0
+                      var touchX = 0f
+                      var touchY = 0f
+                      var moved = false
+
+                      override fun onTouch(v: View, e: MotionEvent): Boolean {
+                          when (e.action) {
+                              MotionEvent.ACTION_DOWN -> {
+                                  wakeBubble()
+                                  startX = bubbleParams.x
+                                  startY = bubbleParams.y
+                                  touchX = e.rawX
+                                  touchY = e.rawY
+                                  moved = false
+                              }
+                              MotionEvent.ACTION_MOVE -> {
+                                  val dx = (e.rawX - touchX).toInt()
+                                  val dy = (e.rawY - touchY).toInt()
+                                  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+                                      moved = true
+                                      hideMenu()
+                                  }
+                                  bubbleParams.x = startX + dx
+                                  bubbleParams.y = startY + dy
+                                  wm.updateViewLayout(v, bubbleParams)
+                              }
+                              MotionEvent.ACTION_UP -> {
+                                  if (moved) snapBubble(v) else if (SystemClock.uptimeMillis() - lastOutsideHide > 350L) toggleMenu()
+                              }
+                          }
+                          return true
+                      }
+                  }
+              }
+
+              private val fadeRunnable = Runnable { bubble.animate().alpha(0.15f).setDuration(500).start() }
+
+              private fun wakeBubble() {
+                  bubble.animate().cancel()
+                  bubble.alpha = prefs().getInt("logoAlpha", 70) / 100f
+                  handler.removeCallbacks(fadeRunnable)
+                  handler.postDelayed(fadeRunnable, 2500)
+              }
+
+              private fun snapBubble(v: View) {
+                  val sw = resources.displayMetrics.widthPixels
+                  val size = bubbleParams.width
+                  bubbleParams.x = if (bubbleParams.x + size / 2 < sw / 2) dp(6) else sw - size - dp(6)
+                  try { wm.updateViewLayout(v, bubbleParams) } catch (e: Exception) {}
+              }
+
+              private fun toggleMenu() {
+                  if (menu == null) showMenu() else hideMenu()
+              }
+
+              private fun hidePanels() {
+                  hideMenu()
+                  hideSettings()
+              }
+
+              private fun hideMenu() {
+                  val m = menu
+                  if (m != null) {
+                      try {
+                          wm.removeView(m)
+                      } catch (e: Exception) {
+                      }
+                      menu = null
+                  }
+              }
+
+              private fun hideSettings() {
+                  val s = settingsPanel
+                  if (s != null) {
+                      try {
+                          wm.removeView(s)
+                      } catch (e: Exception) {
+                      }
+                      settingsPanel = null
+                  }
+              }
+
+              // ---------- Panel lateral con botones hexagonales ----------
+
+              private fun hexItem(symbol: String, label: String, action: () -> Unit): View {
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.gravity = Gravity.CENTER_HORIZONTAL
+                  col.setPadding(dp(4), dp(6), dp(4), dp(6))
+                  col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(60), dp(60)))
+                  if (label.isNotEmpty()) {
+                      val t = TextView(this)
+                      t.text = label
+                      t.textSize = 12f
+                      t.setTextColor(Color.WHITE)
+                      t.gravity = Gravity.CENTER
+                      col.addView(t, LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT))
+                  }
+                  col.setOnClickListener { action() }
+                  return col
+              }
+
+              private fun goHome() {
+                  hideMenu()
+                  try {
+                      val i = Intent(this, MainActivity::class.java)
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      startActivity(i)
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "No se pudo abrir la app", Toast.LENGTH_SHORT).show()
+                  }
+              }
+
+              private fun showMenu() {
+                  hideSettings()
+                  val screenW = resources.displayMetrics.widthPixels
+                  val panelW = Math.min(dp(300), (screenW * 0.42f).toInt())
+
+                  val root = FrameLayout(this)
+                  root.addView(RgbPanelBg(this), FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.setPadding(dp(6), dp(8), dp(6), dp(8))
+
+                  val top = LinearLayout(this)
+                  top.orientation = LinearLayout.HORIZONTAL
+                  top.addView(hexItem("🏠", "") { goHome() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(hexItem("↩", "") {
+                      MapperState.service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                      hideMenu()
+                  }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(hexItem("⚙", "") { showSettings() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(hexItem("✕", "") { hideMenu() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  col.addView(top)
+
+                  val items = ArrayList<View>()
+                  items.add(hexItem("⌨", "Editar keymap") {
+                      hideMenu()
+                      startKeyMapping()
+                  })
+                  items.add(hexItem("🗑", "Borrar mapeos") {
+                      getSharedPreferences("mapa", MODE_PRIVATE).edit().clear().apply()
+                      Toast.makeText(this, "Mapeos borrados", Toast.LENGTH_SHORT).show()
+                      hideMenu()
+                  })
+                  val on = MapperState.enabled
+                  items.add(hexItem(if (on) "⏸" else "▶", if (on) "Pausar mapeo" else "Activar mapeo") {
+                      MapperState.enabled = !MapperState.enabled
+                      val msg = if (MapperState.enabled) "Mapeo activado" else "Mapeo en pausa"
+                      Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                      hideMenu()
+                  })
+                  items.add(hexItem("📊", if (statsWanted) "Ocultar Hz" else "Ver Hz y temp.") {
+                      statsWanted = !statsWanted
+                      hideMenu()
+                      refresh()
+                  })
+                  items.add(hexItem("🎬", "Crear macro") {
+                      hideMenu()
+                      startMacroRecording()
+                  })
+                  items.add(hexItem("⏻", "Cerrar botón") {
+                      MapperState.floatingEnabled = false
+                      stopSelf()
+                  })
+
+                  var i = 0
+                  while (i < items.size) {
+                      val row = LinearLayout(this)
+                      row.orientation = LinearLayout.HORIZONTAL
+                      row.addView(items[i], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                      if (i + 1 < items.size) {
+                          row.addView(items[i + 1], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                      } else {
+                          row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                      }
+                      col.addView(row)
+                      i += 2
+                  }
+                  scroll.addView(col)
+                  root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                  root.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_OUTSIDE) {
+                          lastOutsideHide = SystemClock.uptimeMillis()
+                          hideMenu()
+                      }
+                      false
+                  }
+
+                  val p = WindowManager.LayoutParams(
+                      panelW,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                          WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.START
+                  wm.addView(root, p)
+                  menu = root
+              }
+
+              // ---------- Panel "Ajustes basicos" ----------
+
+              private fun rowBox(): LinearLayout {
+                  val r = LinearLayout(this)
+                  r.orientation = LinearLayout.HORIZONTAL
+                  r.gravity = Gravity.CENTER_VERTICAL
+                  r.setPadding(dp(16), dp(10), dp(16), dp(10))
+                  return r
+              }
+
+              private fun rowLabel(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 15f
+                  t.setTextColor(Color.WHITE)
+                  return t
+              }
+
+              private fun header(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 14f
+                  t.setTextColor(Color.parseColor("#5662FF"))
+                  t.setBackgroundColor(Color.WHITE)
+                  t.setPadding(dp(16), dp(8), dp(16), dp(8))
+                  return t
+              }
+
+              private fun circleButton(text: String, action: () -> Unit): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 18f
+                  t.gravity = Gravity.CENTER
+                  t.setTextColor(Color.WHITE)
+                  val g = GradientDrawable()
+                  g.shape = GradientDrawable.OVAL
+                  g.setColor(Color.TRANSPARENT)
+                  g.setStroke(dp(2), Color.WHITE)
+                  t.background = g
+                  t.setOnClickListener { action() }
+                  return t
+              }
+
+              private fun switchRow(text: String, key: String, def: Boolean): View {
+                  val row = rowBox()
+                  row.addView(rowLabel(text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val sw = Switch(this)
+                  sw.isChecked = prefs().getBoolean(key, def)
+                  sw.setOnCheckedChangeListener { _, checked ->
+                      prefs().edit().putBoolean(key, checked).apply()
+                  }
+                  row.addView(sw)
+                  return row
+              }
+
+              private fun sliderRow(text: String, min: Int, max: Int, cur: Int, onChange: (Int) -> Unit): View {
+                  val row = rowBox()
+                  row.addView(rowLabel(text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val right = LinearLayout(this)
+                  right.orientation = LinearLayout.VERTICAL
+                  right.gravity = Gravity.CENTER_HORIZONTAL
+                  val value = TextView(this)
+                  value.setTextColor(Color.WHITE)
+                  value.textSize = 13f
+                  value.gravity = Gravity.CENTER
+                  value.text = cur.toString()
+                  right.addView(value)
+                  val line = LinearLayout(this)
+                  line.orientation = LinearLayout.HORIZONTAL
+                  line.gravity = Gravity.CENTER_VERTICAL
+                  val seek = SeekBar(this)
+                  seek.max = max - min
+                  seek.progress = cur - min
+                  seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                          value.text = (min + progress).toString()
+                          onChange(min + progress)
+                      }
+
+                      override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                      override fun onStopTrackingTouch(sb: SeekBar?) {}
+                  })
+                  val minus = circleButton("-") { seek.progress = Math.max(0, seek.progress - 1) }
+                  val plus = circleButton("+") { seek.progress = Math.min(seek.max, seek.progress + 1) }
+                  line.addView(minus, LinearLayout.LayoutParams(dp(34), dp(34)))
+                  line.addView(seek, LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT))
+                  line.addView(plus, LinearLayout.LayoutParams(dp(34), dp(34)))
+                  right.addView(line)
+                  row.addView(right)
+                  return row
+              }
+
+              private fun segRow(text: String, options: Array<String>, cur: Int, onPick: (Int) -> Unit): View {
+                  val row = rowBox()
+                  row.addView(rowLabel(text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.HORIZONTAL
+                  box.background = rounded("#D9DCFF", 8)
+                  val views = ArrayList<TextView>()
+                  fun paint(sel: Int) {
+                      for (k in views.indices) {
+                          val isOn = k == sel
+                          views[k].setTextColor(Color.parseColor(if (isOn) "#4B56E0" else "#7F88F0"))
+                          views[k].background = if (isOn) rounded("#FFFFFF", 8) else null
+                      }
+                  }
+                  for (k in options.indices) {
+                      val t = TextView(this)
+                      t.text = options[k]
+                      t.textSize = 14f
+                      t.gravity = Gravity.CENTER
+                      t.setPadding(dp(12), dp(8), dp(12), dp(8))
+                      t.setOnClickListener {
+                          paint(k)
+                          onPick(k)
+                      }
+                      views.add(t)
+                      box.addView(t)
+                  }
+                  paint(cur)
+                  row.addView(box)
+                  return row
+              }
+
+              private fun showSettings() {
+                  hideMenu()
+                  hideSettings()
+                  val screenW = resources.displayMetrics.widthPixels
+                  val panelW = Math.min(dp(540), (screenW * 0.62f).toInt())
+
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.setBackgroundColor(Color.parseColor("#F5525EFF"))
+
+                  val title = TextView(this)
+                  title.text = "Ajustes básicos"
+                  title.textSize = 20f
+                  title.setTextColor(Color.WHITE)
+                  title.gravity = Gravity.CENTER
+                  title.setPadding(dp(16), dp(14), dp(16), dp(14))
+                  root.addView(title)
+
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+
+                  col.addView(header("Ajustes básicos"))
+                  col.addView(switchRow("Mostrar punto de contacto", "touchDots", false))
+                  col.addView(sliderRow("Transparencia del logo de GG", 10, 100, prefs().getInt("logoAlpha", 70)) { v ->
+                      prefs().edit().putInt("logoAlpha", v).apply()
+                      bubble.alpha = v / 100f
+                  })
+
+                  col.addView(sliderRow("Velocidad de respuesta de teclas (ms, menor = más rápido)", 20, 120, prefs().getInt("tapMs", 60)) { v ->
+                      prefs().edit().putInt("tapMs", v).apply()
+                  })
+
+                  col.addView(header("Configuración del mouse"))
+                  col.addView(sliderRow("Sensibilidad del puntero del mouse", 0, 10, prefs().getInt("sens", 5)) { v ->
+                      prefs().edit().putInt("sens", v).apply()
+                      schedulePointer()
+                  })
+                  col.addView(sliderRow("Tamaño del puntero del mouse", 0, 4, prefs().getInt("ptrSize", 0)) { v ->
+                      prefs().edit().putInt("ptrSize", v).apply()
+                      schedulePointer()
+                  })
+                  col.addView(
+                      segRow(
+                          "Color del puntero",
+                          arrayOf("Negro", "Verde", "Amarillo", "Rosa", "Azul"),
+                          prefs().getInt("ptrStyle", 0)
+                      ) { k ->
+                          prefs().edit().putInt("ptrStyle", k).apply()
+                          schedulePointer()
+                      }
+                  )
+
+                  col.addView(header("Pantalla"))
+                  val hzVals = intArrayOf(0, 60, 90, 120, 144)
+                  val curHz = prefs().getInt("hz", 0)
+                  var curIdx = 0
+                  for (k in hzVals.indices) {
+                      if (hzVals[k] == curHz) curIdx = k
+                  }
+                  col.addView(
+                      segRow("Tasa de refresco", arrayOf("Auto", "60", "90", "120", "144"), curIdx) { k ->
+                          prefs().edit().putInt("hz", hzVals[k]).apply()
+                          if (hzVals[k] == 0) {
+                              if (hzApplied) restoreHz()
+                          } else {
+                              applyHz(true)
+                          }
+                      }
+                  )
+
+                  val note = TextView(this)
+                  note.text = "Sensibilidad, tamaño, color y tasa de refresco usan Shizuku. Tamaño y color necesitan Android 15 o superior. La pantalla y el juego deben soportar la frecuencia elegida."
+                  note.textSize = 12f
+                  note.setTextColor(Color.parseColor("#E3E6FF"))
+                  note.setPadding(dp(16), dp(10), dp(16), dp(10))
+                  col.addView(note)
+
+                  scroll.addView(col)
+                  root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  val bottom = LinearLayout(this)
+                  bottom.orientation = LinearLayout.HORIZONTAL
+                  bottom.gravity = Gravity.END
+                  bottom.setPadding(dp(16), dp(8), dp(16), dp(12))
+                  val close = TextView(this)
+                  close.text = "Cerrar"
+                  close.textSize = 16f
+                  close.setTextColor(Color.parseColor("#5662FF"))
+                  close.gravity = Gravity.CENTER
+                  close.background = rounded("#FFFFFF", 10)
+                  close.setPadding(dp(30), dp(10), dp(30), dp(10))
+                  close.setOnClickListener { hideSettings() }
+                  bottom.addView(close)
+                  root.addView(bottom)
+
+                  val p = WindowManager.LayoutParams(
+                      panelW,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.END
+                  wm.addView(root, p)
+                  settingsPanel = root
+              }
+
+              // ---------- Mapear teclado ----------
+
+              private fun closeMapLayer() {
+                  MapperState.pendingKey = null
+                  val l = mapLayer
+                  if (l != null) {
+                      try {
+                          wm.removeView(l)
+                      } catch (e: Exception) {
+                      }
+                      mapLayer = null
+                  }
+              }
+
+              private fun startKeyMapping() {
+                  if (MapperState.service == null) {
+                      Toast.makeText(this, "Primero activa Dairo Mouse GG en Accesibilidad", Toast.LENGTH_LONG).show()
+                      val i = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      startActivity(i)
+                      return
+                  }
+                  closeMapLayer()
+
+                  val layer = FrameLayout(this)
+                  layer.setBackgroundColor(Color.parseColor("#88000000"))
+
+                  val msg = TextView(this)
+                  msg.text = "Toca donde está el botón del juego"
+                  msg.setTextColor(Color.WHITE)
+                  msg.textSize = 20f
+                  msg.gravity = Gravity.CENTER
+                  msg.setPadding(dp(16), dp(48), dp(16), dp(16))
+                  layer.addView(
+                      msg,
+                      FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                          Gravity.TOP
+                      )
+                  )
+
+                  val cancel = Button(this)
+                  cancel.text = "Cancelar"
+                  cancel.setOnClickListener { closeMapLayer() }
+                  layer.addView(
+                      cancel,
+                      FrameLayout.LayoutParams(
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT,
+                          Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                      )
+                  )
+
+                  var chosen = false
+                  layer.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_UP && !chosen) {
+                          chosen = true
+                          val x = e.rawX
+                          val y = e.rawY
+                          msg.text = "Ahora presiona la tecla del teclado para ese botón"
+                          MapperState.pendingKey = { code ->
+                              getSharedPreferences("mapa", MODE_PRIVATE).edit()
+                                  .putString("k" + code, x.toString() + "," + y.toString())
+                                  .apply()
+                              Toast.makeText(this, KeyEvent.keyCodeToString(code) + " guardada", Toast.LENGTH_SHORT).show()
+                              closeMapLayer()
+                          }
+                      }
+                      true
+                  }
+
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  wm.addView(layer, p)
+                  mapLayer = layer
+              }
+
+              private fun startMacroRecording() {
+                  if (MapperState.service == null) {
+                      Toast.makeText(this, "Primero activa Dairo Mouse GG en Accesibilidad", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  closeMapLayer()
+
+                  val steps = ArrayList<String>()
+                  var lastT = 0L
+                  var finished = false
+
+                  val layer = FrameLayout(this)
+                  layer.setBackgroundColor(Color.parseColor("#88000000"))
+
+                  val msg = TextView(this)
+                  msg.text = "Toca los puntos en orden. Pulsa Listo al terminar"
+                  msg.setTextColor(Color.WHITE)
+                  msg.textSize = 18f
+                  msg.gravity = Gravity.CENTER
+                  msg.setPadding(dp(16), dp(48), dp(16), dp(16))
+                  layer.addView(msg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+                  val buttons = LinearLayout(this)
+                  buttons.orientation = LinearLayout.HORIZONTAL
+                  val done = Button(this)
+                  done.text = "Listo"
+                  done.setOnClickListener {
+                      if (steps.isEmpty()) {
+                          Toast.makeText(this, "Toca al menos un punto", Toast.LENGTH_SHORT).show()
+                          return@setOnClickListener
+                      }
+                      finished = true
+                      buttons.visibility = View.GONE
+                      msg.text = "Ahora presiona la tecla para esta macro"
+                      val spec = "m" + steps.joinToString(";")
+                      MapperState.pendingKey = { code ->
+                          getSharedPreferences("mapa", MODE_PRIVATE).edit().putString("k" + code, spec).apply()
+                          Toast.makeText(this, "Macro de " + steps.size + " pasos guardada", Toast.LENGTH_SHORT).show()
+                          closeMapLayer()
+                      }
+                  }
+                  val cancel = Button(this)
+                  cancel.text = "Cancelar"
+                  cancel.setOnClickListener { closeMapLayer() }
+                  buttons.addView(done)
+                  buttons.addView(cancel)
+                  layer.addView(buttons, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+
+                  layer.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_UP && !finished) {
+                          val now = SystemClock.uptimeMillis()
+                          val delay = if (steps.isEmpty()) 0L else Math.min(now - lastT, 2000L)
+                          lastT = now
+                          steps.add(e.rawX.toString() + "," + e.rawY.toString() + "," + delay)
+                          msg.text = "Puntos: " + steps.size + ". Toca más o pulsa Listo"
+                      }
+                      true
+                  }
+
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  wm.addView(layer, p)
+                  mapLayer = layer
+              }
+
+              override fun onDestroy() {
+                  handler.removeCallbacks(pointerRunnable)
+                  hidePanels()
+                  closeMapLayer()
+                  hideStats()
+                  detachBubble()
+                  if (hzApplied) restoreHz()
+                  MapperState.floating = null
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/MainActivity.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.content.SharedPreferences
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.Drawable
+          import android.graphics.drawable.GradientDrawable
+          import android.hardware.input.InputManager
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.provider.Settings
+          import android.text.InputType
+          import android.text.TextUtils
+          import android.text.method.HideReturnsTransformationMethod
+          import android.text.method.PasswordTransformationMethod
+          import android.view.Gravity
+          import android.view.InputDevice
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.*
+          import java.security.MessageDigest
+          import java.util.UUID
+
+          data class AppItem(val pkg: String, val label: String, val icon: Drawable?)
+
+          fun loadSaved(a: Activity): MutableSet<String> =
+              (a.getSharedPreferences("biblioteca", Activity.MODE_PRIVATE)
+                  .getStringSet("pkgs", emptySet()) ?: emptySet()).toMutableSet()
+
+          fun saveSaved(a: Activity, set: Set<String>) {
+              a.getSharedPreferences("biblioteca", Activity.MODE_PRIVATE)
+                  .edit().putStringSet("pkgs", set).apply()
+          }
+
+          class AppAdapter(private val act: Activity, private val items: MutableList<AppItem>) : BaseAdapter() {
+              override fun getCount() = items.size
+              override fun getItem(position: Int) = items[position]
+              override fun getItemId(position: Int) = position.toLong()
+
+              override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                  val item = items[position]
+                  val row = LinearLayout(act)
+                  row.orientation = LinearLayout.HORIZONTAL
+                  row.gravity = Gravity.CENTER_VERTICAL
+                  row.setPadding(24, 24, 24, 24)
+                  val icon = ImageView(act)
+                  icon.setImageDrawable(item.icon)
+                  row.addView(icon, LinearLayout.LayoutParams(128, 128))
+                  val label = TextView(act)
+                  label.text = item.label
+                  label.textSize = 18f
+                  label.setTextColor(Color.parseColor("#1B1D4D"))
+                  label.setPadding(32, 0, 0, 0)
+                  row.addView(label)
+                  return row
+              }
+          }
+
+          // Tarjetas con casilla, como en el selector de juegos
+          class PickAdapter(
+              private val act: Activity,
+              private val items: MutableList<AppItem>,
+              private val picked: MutableSet<String>
+          ) : BaseAdapter() {
+              override fun getCount() = items.size
+              override fun getItem(position: Int) = items[position]
+              override fun getItemId(position: Int) = position.toLong()
+
+              private fun dp(n: Int) = (n * act.resources.displayMetrics.density).toInt()
+
+              override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                  val item = items[position]
+                  val card = FrameLayout(act)
+                  val g = GradientDrawable()
+                  g.setColor(Color.parseColor("#4F55B8"))
+                  g.cornerRadius = dp(6).toFloat()
+                  card.background = g
+                  card.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(124))
+
+                  val icon = ImageView(act)
+                  icon.setImageDrawable(item.icon)
+                  val ilp = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                  ilp.topMargin = dp(18)
+                  card.addView(icon, ilp)
+
+                  val label = TextView(act)
+                  label.text = item.label
+                  label.textSize = 12f
+                  label.maxLines = 1
+                  label.gravity = Gravity.CENTER
+                  label.ellipsize = TextUtils.TruncateAt.END
+                  label.setTextColor(Color.WHITE)
+                  label.setPadding(dp(4), 0, dp(4), dp(8))
+                  card.addView(
+                      label,
+                      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                  )
+
+                  val on = picked.contains(item.pkg)
+                  val box = TextView(act)
+                  box.gravity = Gravity.CENTER
+                  box.textSize = 14f
+                  box.setTypeface(null, Typeface.BOLD)
+                  val bg = GradientDrawable()
+                  bg.setColor(Color.parseColor(if (on) "#8B2E0F" else "#C48A73"))
+                  box.background = bg
+                  box.text = if (on) "✓" else ""
+                  box.setTextColor(Color.parseColor("#3DDC84"))
+                  card.addView(box, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.START))
+                  return card
+              }
+          }
+
+          class MainActivity : Activity() {
+              private val items = mutableListOf<AppItem>()
+              private val pickItems = mutableListOf<AppItem>()
+              private val picked = mutableSetOf<String>()
+              private val pages = ArrayList<View>()
+              private val tabs = ArrayList<TextView>()
+              private var selectedPkg: String? = null
+              private var currentPage = 0
+              private val handler = Handler(Looper.getMainLooper())
+
+              private lateinit var cardsRow: LinearLayout
+              private lateinit var bannerPerm: TextView
+              private lateinit var bannerShizuku: TextView
+              private lateinit var pillMouse: TextView
+              private lateinit var pillKeyboard: TextView
+              private lateinit var addLock: LinearLayout
+              private lateinit var addBody: LinearLayout
+              private lateinit var grid: GridView
+              private lateinit var pickAdapter: PickAdapter
+              private lateinit var shizukuStatus: TextView
+              private lateinit var accessStatus: TextView
+              private lateinit var adbStatus: TextView
+              private lateinit var loginCard: LinearLayout
+              private lateinit var loggedCard: LinearLayout
+              private lateinit var loggedText: TextView
+              private lateinit var emailEdit: EditText
+              private lateinit var passEdit: EditText
+
+              private val devListener = object : InputManager.InputDeviceListener {
+                  override fun onInputDeviceAdded(deviceId: Int) {
+                      updateDevices()
+                  }
+
+                  override fun onInputDeviceRemoved(deviceId: Int) {
+                      updateDevices()
+                  }
+
+                  override fun onInputDeviceChanged(deviceId: Int) {
+                      updateDevices()
+                  }
+              }
+
+              private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+              private fun prefs(): SharedPreferences = getSharedPreferences("ajustes", MODE_PRIVATE)
+
+              private fun compat(): Boolean = prefs().getBoolean("compat", false)
+
+              private fun canAdd(): Boolean = compat() || ShizukuHelper.granted()
+
+              private fun bg(color: String, radius: Int): GradientDrawable {
+                  val g = GradientDrawable()
+                  g.setColor(Color.parseColor(color))
+                  g.cornerRadius = dp(radius).toFloat()
+                  return g
+              }
+
+              private fun toast(msg: String) {
+                  Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+              }
+
+              private fun styledButton(text: String, color: String, action: () -> Unit): Button {
+                  val b = Button(this)
+                  b.text = text
+                  b.setAllCaps(false)
+                  b.setTextColor(Color.WHITE)
+                  b.textSize = 15f
+                  b.background = bg(color, 8)
+                  b.setOnClickListener { action() }
+                  return b
+              }
+
+              private fun makeBanner(text: String, action: () -> Unit): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 14f
+                  t.setTextColor(Color.WHITE)
+                  t.setPadding(dp(16), dp(8), dp(16), dp(8))
+                  t.background = bg("#D4747F", 20)
+                  t.setOnClickListener { action() }
+                  return t
+              }
+
+              private fun makePill(): TextView {
+                  val t = TextView(this)
+                  t.textSize = 14f
+                  t.setTypeface(null, Typeface.BOLD)
+                  t.setTextColor(Color.WHITE)
+                  t.setPadding(dp(14), dp(6), dp(14), dp(6))
+                  return t
+              }
+
+              private fun setPill(p: TextView, name: String, on: Boolean) {
+                  p.text = name + ": " + (if (on) "Conectado" else "Desconectado")
+                  p.background = bg(if (on) "#3FA66B" else "#8C96F5", 20)
+              }
+
+              private fun space(w: Int, h: Int): View {
+                  val v = View(this)
+                  v.layoutParams = LinearLayout.LayoutParams(dp(w), dp(h))
+                  return v
+              }
+
+              private fun pageTitle(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 26f
+                  t.setTypeface(null, Typeface.BOLD_ITALIC)
+                  t.setTextColor(Color.BLACK)
+                  return t
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.background = RgbDrawable()
+
+                  val content = FrameLayout(this)
+                  pages.add(buildHome())
+                  pages.add(buildAdd())
+                  pages.add(buildAccount())
+                  pages.add(buildSettings())
+                  for (p in pages) {
+                      content.addView(p, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                  }
+                  root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  val nav = LinearLayout(this)
+                  nav.orientation = LinearLayout.HORIZONTAL
+                  nav.setBackgroundColor(Color.parseColor("#444AAA"))
+                  val names = arrayOf("Iniciar juego", "Agregar", "Cuenta", "Ajustes")
+                  for (i in names.indices) {
+                      val t = TextView(this)
+                      t.text = names[i]
+                      t.textSize = 17f
+                      t.gravity = Gravity.CENTER
+                      t.setTextColor(Color.WHITE)
+                      t.setOnClickListener { select(i) }
+                      tabs.add(t)
+                      nav.addView(t, LinearLayout.LayoutParams(0, dp(52), 1f))
+                  }
+                  root.addView(nav, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                  setContentView(root)
+                  select(0)
+              }
+
+              // ---------- Inicio ----------
+
+              private fun buildHome(): View {
+                  val page = LinearLayout(this)
+                  page.orientation = LinearLayout.VERTICAL
+                  page.setPadding(dp(16), dp(8), dp(16), dp(8))
+
+                  val top = LinearLayout(this)
+                  top.orientation = LinearLayout.HORIZONTAL
+                  top.gravity = Gravity.CENTER_VERTICAL
+
+                  val title = pageTitle("Juegos")
+                  title.textSize = 28f
+                  top.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                  val banners = LinearLayout(this)
+                  banners.orientation = LinearLayout.VERTICAL
+                  bannerPerm = makeBanner("Permiso requerido: activa la accesibilidad") {
+                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                  }
+                  bannerShizuku = makeBanner("Shizuku no activado. Es obligatorio para agregar juegos") { select(3) }
+                  banners.addView(bannerPerm)
+                  banners.addView(space(1, 6))
+                  banners.addView(bannerShizuku)
+                  top.addView(banners, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 2f))
+
+                  val pills = LinearLayout(this)
+                  pills.orientation = LinearLayout.VERTICAL
+                  pills.gravity = Gravity.END
+                  pillMouse = makePill()
+                  pillKeyboard = makePill()
+                  pills.addView(pillMouse)
+                  pills.addView(space(1, 6))
+                  pills.addView(pillKeyboard)
+                  val pillsLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                  pillsLp.leftMargin = dp(12)
+                  top.addView(pills, pillsLp)
+                  page.addView(top)
+
+                  val scroll = HorizontalScrollView(this)
+                  cardsRow = LinearLayout(this)
+                  cardsRow.orientation = LinearLayout.HORIZONTAL
+                  cardsRow.gravity = Gravity.CENTER_VERTICAL
+                  scroll.addView(cardsRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                  scroll.isFillViewport = true
+                  page.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  val start = styledButton("Iniciar juego", "#4548AA") { startGame() }
+                  val startLp = LinearLayout.LayoutParams(dp(240), dp(48))
+                  startLp.gravity = Gravity.CENTER_HORIZONTAL
+                  page.addView(start, startLp)
+                  return page
+              }
+
+              // ---------- Agregar juego (selector con casillas) ----------
+
+              private fun buildAdd(): View {
+                  val page = LinearLayout(this)
+                  page.orientation = LinearLayout.VERTICAL
+                  page.setPadding(dp(16), dp(8), dp(16), dp(8))
+
+                  page.addView(pageTitle("Agregar juego"))
+                  val sub = TextView(this)
+                  sub.text = "Haz clic en el juego que deseas añadir y luego haz clic en Aplicar para confirmar"
+                  sub.textSize = 14f
+                  sub.setTextColor(Color.parseColor("#1B1D4D"))
+                  page.addView(sub)
+
+                  addLock = LinearLayout(this)
+                  addLock.orientation = LinearLayout.VERTICAL
+                  addLock.gravity = Gravity.CENTER
+                  val msg = TextView(this)
+                  msg.text = "Para agregar juegos primero debes activar Shizuku."
+                  msg.textSize = 18f
+                  msg.gravity = Gravity.CENTER
+                  msg.setTextColor(Color.parseColor("#1B1D4D"))
+                  addLock.addView(msg)
+                  addLock.addView(space(1, 12))
+                  addLock.addView(styledButton("Ir a Ajustes", "#4548AA") { select(3) })
+                  page.addView(addLock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  addBody = LinearLayout(this)
+                  addBody.orientation = LinearLayout.VERTICAL
+                  grid = GridView(this)
+                  grid.numColumns = GridView.AUTO_FIT
+                  grid.columnWidth = dp(120)
+                  grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
+                  grid.horizontalSpacing = dp(10)
+                  grid.verticalSpacing = dp(10)
+                  pickAdapter = PickAdapter(this, pickItems, picked)
+                  grid.adapter = pickAdapter
+                  grid.setOnItemClickListener { _, _, pos, _ ->
+                      val pkg = pickItems[pos].pkg
+                      if (!picked.remove(pkg)) picked.add(pkg)
+                      pickAdapter.notifyDataSetChanged()
+                  }
+                  val gridLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                  gridLp.topMargin = dp(8)
+                  addBody.addView(grid, gridLp)
+
+                  val btns = LinearLayout(this)
+                  btns.orientation = LinearLayout.HORIZONTAL
+                  btns.gravity = Gravity.CENTER
+                  btns.setPadding(0, dp(8), 0, 0)
+                  val back = styledButton("Atrás", "#7A7A7A") { select(0) }
+                  val applyBtn = styledButton("Aplicar", "#4548AA") { applyPicked() }
+                  val bl = LinearLayout.LayoutParams(dp(200), dp(46))
+                  bl.rightMargin = dp(24)
+                  btns.addView(back, bl)
+                  btns.addView(applyBtn, LinearLayout.LayoutParams(dp(200), dp(46)))
+                  addBody.addView(btns)
+                  page.addView(addBody, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                  return page
+              }
+
+              private fun applyPicked() {
+                  if (!canAdd()) {
+                      toast("Activa Shizuku en Ajustes para agregar juegos")
+                      select(3)
+                      return
+                  }
+                  saveSaved(this, HashSet<String>(picked))
+                  toast("Juegos actualizados")
+                  select(0)
+              }
+
+              // ---------- Cuenta (local) ----------
+
+              private fun acct(): SharedPreferences = getSharedPreferences("cuenta", MODE_PRIVATE)
+
+              private fun styledEdit(hint: String): EditText {
+                  val e = EditText(this)
+                  e.hint = hint
+                  e.setHintTextColor(Color.parseColor("#C5C9FF"))
+                  e.setTextColor(Color.WHITE)
+                  e.textSize = 15f
+                  e.setSingleLine(true)
+                  e.background = bg("#7A80F5", 4)
+                  e.setPadding(dp(12), dp(10), dp(12), dp(10))
+                  return e
+              }
+
+              private fun smallLabel(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 16f
+                  t.setTextColor(Color.WHITE)
+                  return t
+              }
+
+              private fun buildAccount(): View {
+                  val scroll = ScrollView(this)
+                  scroll.isFillViewport = true
+                  val page = LinearLayout(this)
+                  page.orientation = LinearLayout.VERTICAL
+                  page.gravity = Gravity.CENTER_HORIZONTAL
+                  page.setPadding(dp(16), dp(12), dp(16), dp(12))
+                  scroll.addView(page)
+
+                  loginCard = LinearLayout(this)
+                  loginCard.orientation = LinearLayout.VERTICAL
+                  loginCard.setPadding(dp(24), dp(16), dp(24), dp(16))
+                  loginCard.background = bg("#444AAA", 14)
+
+                  val title = TextView(this)
+                  title.text = "Iniciar sesión por correo electrónico"
+                  title.textSize = 20f
+                  title.setTypeface(null, Typeface.BOLD)
+                  title.setTextColor(Color.WHITE)
+                  title.gravity = Gravity.CENTER
+                  loginCard.addView(title)
+                  loginCard.addView(space(1, 10))
+                  loginCard.addView(smallLabel("Correo electrónico:"))
+                  emailEdit = styledEdit("Por favor, introduce tu correo electrónico")
+                  emailEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                  loginCard.addView(emailEdit)
+                  loginCard.addView(space(1, 10))
+
+                  val passHead = LinearLayout(this)
+                  passHead.orientation = LinearLayout.HORIZONTAL
+                  passHead.addView(smallLabel("Contraseña:"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val forgot = TextView(this)
+                  forgot.text = "¿Olvidaste tu contraseña?"
+                  forgot.textSize = 13f
+                  forgot.setTextColor(Color.WHITE)
+                  forgot.setOnClickListener { toast("La cuenta es local: no hay recuperación por correo") }
+                  passHead.addView(forgot)
+                  loginCard.addView(passHead)
+
+                  val passRow = LinearLayout(this)
+                  passRow.orientation = LinearLayout.HORIZONTAL
+                  passRow.gravity = Gravity.CENTER_VERTICAL
+                  passEdit = styledEdit("Por favor, introduce tu contraseña")
+                  passEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                  passRow.addView(passEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val eye = TextView(this)
+                  eye.text = "👁"
+                  eye.textSize = 20f
+                  eye.setPadding(dp(10), 0, dp(4), 0)
+                  var shown = false
+                  eye.setOnClickListener {
+                      shown = !shown
+                      passEdit.transformationMethod = if (shown) {
+                          HideReturnsTransformationMethod.getInstance()
+                      } else {
+                          PasswordTransformationMethod.getInstance()
+                      }
+                      passEdit.setSelection(passEdit.text.length)
+                  }
+                  passRow.addView(eye)
+                  loginCard.addView(passRow)
+                  loginCard.addView(space(1, 14))
+
+                  val btns = LinearLayout(this)
+                  btns.orientation = LinearLayout.HORIZONTAL
+                  val reg = styledButton("Registrarse", "#C48A4E") { doRegister() }
+                  val log = styledButton("Iniciar sesión", "#D96C0A") { doLogin() }
+                  val l1 = LinearLayout.LayoutParams(0, dp(46), 1f)
+                  l1.rightMargin = dp(16)
+                  btns.addView(reg, l1)
+                  btns.addView(log, LinearLayout.LayoutParams(0, dp(46), 1f))
+                  loginCard.addView(btns)
+
+                  val note = TextView(this)
+                  note.text = "Cuenta local: se guarda solo en este teléfono."
+                  note.textSize = 12f
+                  note.gravity = Gravity.CENTER
+                  note.setTextColor(Color.parseColor("#C5C9FF"))
+                  note.setPadding(0, dp(10), 0, 0)
+                  loginCard.addView(note)
+                  page.addView(loginCard, LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                  loggedCard = LinearLayout(this)
+                  loggedCard.orientation = LinearLayout.VERTICAL
+                  loggedCard.gravity = Gravity.CENTER_HORIZONTAL
+                  loggedCard.setPadding(dp(24), dp(20), dp(24), dp(20))
+                  loggedCard.background = bg("#444AAA", 14)
+                  loggedText = TextView(this)
+                  loggedText.textSize = 18f
+                  loggedText.setTextColor(Color.WHITE)
+                  loggedText.gravity = Gravity.CENTER
+                  loggedCard.addView(loggedText)
+                  loggedCard.addView(space(1, 12))
+                  loggedCard.addView(styledButton("Cerrar sesión", "#D96C0A") {
+                      acct().edit().putBoolean("logged", false).apply()
+                      refreshAccount()
+                  })
+                  page.addView(loggedCard, LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT))
+                  return scroll
+              }
+
+              private fun hashPw(pw: String, salt: String): String {
+                  val md = MessageDigest.getInstance("SHA-256")
+                  val b = md.digest((salt + pw).toByteArray(Charsets.UTF_8))
+                  return b.joinToString("") { "%02x".format(it) }
+              }
+
+              private fun doRegister() {
+                  val email = emailEdit.text.toString().trim()
+                  val pw = passEdit.text.toString()
+                  if (!email.contains("@") || !email.contains(".")) {
+                      toast("Escribe un correo válido")
+                      return
+                  }
+                  if (pw.length < 6) {
+                      toast("La contraseña debe tener al menos 6 caracteres")
+                      return
+                  }
+                  val a = acct()
+                  if (a.contains("email")) {
+                      toast("Ya hay una cuenta en este teléfono. Toca Iniciar sesión.")
+                      return
+                  }
+                  val salt = UUID.randomUUID().toString()
+                  a.edit()
+                      .putString("email", email)
+                      .putString("salt", salt)
+                      .putString("hash", hashPw(pw, salt))
+                      .putBoolean("logged", true)
+                      .apply()
+                  passEdit.setText("")
+                  toast("Cuenta creada")
+                  refreshAccount()
+              }
+
+              private fun doLogin() {
+                  val email = emailEdit.text.toString().trim()
+                  val pw = passEdit.text.toString()
+                  val a = acct()
+                  val saved = a.getString("email", null)
+                  if (saved == null) {
+                      toast("Primero toca Registrarse para crear tu cuenta")
+                      return
+                  }
+                  val salt = a.getString("salt", "") ?: ""
+                  if (saved == email && a.getString("hash", "") == hashPw(pw, salt)) {
+                      a.edit().putBoolean("logged", true).apply()
+                      passEdit.setText("")
+                      toast("Sesión iniciada")
+                      refreshAccount()
+                  } else {
+                      toast("Correo o contraseña incorrectos")
+                  }
+              }
+
+              private fun refreshAccount() {
+                  val logged = acct().getBoolean("logged", false)
+                  loginCard.visibility = if (logged) View.GONE else View.VISIBLE
+                  loggedCard.visibility = if (logged) View.VISIBLE else View.GONE
+                  loggedText.text = "Sesión iniciada\n" + (acct().getString("email", "") ?: "")
+              }
+
+              // ---------- Ajustes ----------
+
+              private fun settingsCard(title: String, desc: String): LinearLayout {
+                  val c = LinearLayout(this)
+                  c.orientation = LinearLayout.VERTICAL
+                  c.setPadding(dp(16), dp(12), dp(16), dp(12))
+                  c.background = bg("#C7C8E4", 12)
+                  val t = TextView(this)
+                  t.text = title
+                  t.textSize = 18f
+                  t.setTypeface(null, Typeface.BOLD)
+                  t.setTextColor(Color.BLACK)
+                  c.addView(t)
+                  if (desc.isNotEmpty()) {
+                      val d = TextView(this)
+                      d.text = desc
+                      d.textSize = 13f
+                      d.setTextColor(Color.parseColor("#1B1D4D"))
+                      c.addView(d)
+                  }
+                  val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                  lp.bottomMargin = dp(12)
+                  c.layoutParams = lp
+                  return c
+              }
+
+              private fun statusText(): TextView {
+                  val t = TextView(this)
+                  t.textSize = 14f
+                  t.setTextColor(Color.parseColor("#1B1D4D"))
+                  return t
+              }
+
+              private fun segmented(options: Array<String>, cur: Int, onPick: (Int) -> Unit): LinearLayout {
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.HORIZONTAL
+                  box.background = bg("#8C96F5", 8)
+                  val views = ArrayList<TextView>()
+                  fun paint(sel: Int) {
+                      for (k in views.indices) {
+                          val isOn = k == sel
+                          views[k].setTextColor(Color.parseColor(if (isOn) "#3A44C8" else "#E8EAFF"))
+                          views[k].background = if (isOn) bg("#FFFFFF", 8) else null
+                      }
+                  }
+                  for (k in options.indices) {
+                      val t = TextView(this)
+                      t.text = options[k]
+                      t.textSize = 14f
+                      t.gravity = Gravity.CENTER
+                      t.setPadding(dp(16), dp(8), dp(16), dp(8))
+                      t.setOnClickListener {
+                          paint(k)
+                          onPick(k)
+                      }
+                      views.add(t)
+                      box.addView(t)
+                  }
+                  paint(cur)
+                  return box
+              }
+
+              private fun buildSettings(): View {
+                  val scroll = ScrollView(this)
+                  val page = LinearLayout(this)
+                  page.orientation = LinearLayout.VERTICAL
+                  page.setPadding(dp(16), dp(8), dp(16), dp(8))
+                  scroll.addView(page)
+
+                  page.addView(pageTitle("Ajustes"))
+                  page.addView(space(1, 8))
+
+                  // Shizuku
+                  val c1 = settingsCard("Shizuku", "Necesario para poder agregar juegos y para las funciones avanzadas.")
+                  shizukuStatus = statusText()
+                  c1.addView(shizukuStatus)
+                  c1.addView(space(1, 8))
+                  c1.addView(styledButton("Activar Shizuku", "#4548AA") { askShizuku() })
+                  page.addView(c1)
+
+                  // Depuracion inalambrica
+                  val c2 = settingsCard(
+                      "Depuración inalámbrica",
+                      "Shizuku la necesita para iniciar en Android 11 o superior sin root."
+                  )
+                  adbStatus = statusText()
+                  c2.addView(adbStatus)
+                  c2.addView(space(1, 8))
+                  c2.addView(styledButton("Abrir opciones de desarrollador", "#4548AA") { openDevOptions() })
+                  c2.addView(space(1, 6))
+                  c2.addView(styledButton("Activar con Shizuku", "#6B73F0") { enableAdbWifi() })
+                  c2.addView(styledButton("Vincular depuración inalámbrica", "#6B73F0") { startPairing() })
+                  page.addView(c2)
+
+                  // Compatibilidad
+                  val c3 = settingsCard(
+                      "Dispositivo no compatible",
+                      "Si tu teléfono no puede usar Shizuku, activa este modo para agregar y jugar sin él. Se desactivan la frecuencia forzada y los ajustes de mouse."
+                  )
+                  val sw = Switch(this)
+                  sw.text = "Modo sin Shizuku"
+                  sw.isChecked = compat()
+                  sw.setOnCheckedChangeListener { _, checked ->
+                      prefs().edit().putBoolean("compat", checked).apply()
+                      refreshAll()
+                  }
+                  c3.addView(sw)
+                  page.addView(c3)
+
+                  // Frecuencia de pantalla
+                  val c4 = settingsCard(
+                      "Desbloquear tasa de refresco",
+                      "Fuerza la frecuencia de la pantalla mientras juegas y la restaura al salir. Requiere Shizuku y que tu pantalla y el juego la soporten."
+                  )
+                  val hzVals = intArrayOf(0, 60, 90, 120, 144)
+                  val curHz = prefs().getInt("hz", 0)
+                  var idx = 0
+                  for (k in hzVals.indices) {
+                      if (hzVals[k] == curHz) idx = k
+                  }
+                  c4.addView(space(1, 6))
+                  c4.addView(segmented(arrayOf("Auto", "60 Hz", "90 Hz", "120 Hz", "144 Hz"), idx) { k ->
+                      prefs().edit().putInt("hz", hzVals[k]).apply()
+                      if (k > 0 && !ShizukuHelper.granted() && !compat()) {
+                          toast("Activa Shizuku para que se aplique")
+                      }
+                  })
+                  page.addView(c4)
+
+                  // Accesibilidad
+                  val c5 = settingsCard(
+                      "Accesibilidad",
+                      "Necesaria para el botón flotante y para convertir teclas en toques. Si actualizas la app, apágala y vuelve a encenderla."
+                  )
+                  accessStatus = statusText()
+                  c5.addView(accessStatus)
+                  c5.addView(space(1, 8))
+                  c5.addView(styledButton("Abrir accesibilidad", "#4548AA") {
+                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                  })
+                  page.addView(c5)
+
+                  // Acerca de
+                  val c6 = settingsCard("Dairo Mouse GG", "Versión 1.0 beta")
+                  page.addView(c6)
+                  return scroll
+              }
+
+              private fun openDevOptions() {
+                  try {
+                      startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                  } catch (e: Exception) {
+                      toast("Abre Ajustes > Acerca del teléfono y toca 7 veces el número de compilación")
+                  }
+              }
+
+              private fun startPairing() {
+                  openDevOptions()
+                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+                  }
+                  toast("Activa Depuración inalámbrica y escribe el código en la notificación")
+                  startForegroundService(Intent(this, PairingService::class.java))
+              }
+
+              private fun enableAdbWifi() {
+                  if (!ShizukuHelper.granted()) {
+                      toast("Primero activa Shizuku, o usa el botón de opciones de desarrollador")
+                      return
+                  }
+                  Thread {
+                      ShizukuHelper.exec("settings put global adb_enabled 1")
+                      ShizukuHelper.exec("settings put global adb_wifi_enabled 1")
+                      runOnUiThread {
+                          toast("Solicitado. Revisa Opciones de desarrollador > Depuración inalámbrica")
+                          handler.postDelayed({ refreshSettings() }, 1500)
+                      }
+                  }.start()
+              }
+
+              private fun askShizuku() {
+                  if (!ShizukuHelper.available()) {
+                      toast("Abre Shizuku, inícialo (ADB o root) y vuelve a tocar este botón")
+                      val l = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                      if (l != null) startActivity(l)
+                      return
+                  }
+                  if (ShizukuHelper.granted()) {
+                      toast("Shizuku ya está activado")
+                      refreshAll()
+                      return
+                  }
+                  ShizukuHelper.request()
+              }
+
+              // ---------- Navegacion y estado ----------
+
+              private fun select(i: Int) {
+                  if (i == 1 && !canAdd()) {
+                      toast("Activa Shizuku en Ajustes para poder agregar juegos")
+                  }
+                  if (i == 1 && currentPage != 1) {
+                      picked.clear()
+                      picked.addAll(loadSaved(this))
+                  }
+                  currentPage = i
+                  for (k in pages.indices) {
+                      pages[k].visibility = if (k == i) View.VISIBLE else View.GONE
+                      tabs[k].setBackgroundColor(Color.parseColor(if (k == i) "#5662FF" else "#444AAA"))
+                  }
+                  refreshAll()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  try {
+                      val im = getSystemService(Context.INPUT_SERVICE) as InputManager
+                      im.registerInputDeviceListener(devListener, null)
+                  } catch (e: Exception) {
+                  }
+                  refreshAll()
+              }
+
+              override fun onPause() {
+                  try {
+                      val im = getSystemService(Context.INPUT_SERVICE) as InputManager
+                      im.unregisterInputDeviceListener(devListener)
+                  } catch (e: Exception) {
+                  }
+                  super.onPause()
+              }
+
+              private fun refreshAll() {
+                  updateDevices()
+                  refreshBanners()
+                  refreshCards()
+                  refreshAdd()
+                  refreshSettings()
+                  refreshAccount()
+              }
+
+              private fun updateDevices() {
+                  var kb = false
+                  var ms = false
+                  for (id in InputDevice.getDeviceIds()) {
+                      val d = InputDevice.getDevice(id) ?: continue
+                      if (d.isVirtual) continue
+                      val src = d.sources
+                      if ((src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) ms = true
+                      if ((src and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+                          d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                      ) kb = true
+                  }
+                  setPill(pillMouse, "Mouse", ms)
+                  setPill(pillKeyboard, "Teclado", kb)
+              }
+
+              private fun refreshBanners() {
+                  bannerPerm.visibility = if (MapperState.service == null) View.VISIBLE else View.GONE
+                  bannerShizuku.visibility = if (canAdd()) View.GONE else View.VISIBLE
+              }
+
+              private fun refreshSettings() {
+                  shizukuStatus.text = when {
+                      ShizukuHelper.granted() -> "Estado: activado"
+                      ShizukuHelper.available() -> "Estado: iniciado, falta autorizar esta app"
+                      else -> "Estado: no iniciado (abre Shizuku e inícialo con ADB o root)"
+                  }
+                  accessStatus.text = if (MapperState.service != null) "Estado: activada" else "Estado: desactivada"
+                  val adbOn = try {
+                      Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
+                  } catch (e: Exception) {
+                      false
+                  }
+                  adbStatus.text = if (adbOn) "Estado: activada" else "Estado: desactivada"
+              }
+
+              private fun refreshAdd() {
+                  val ok = canAdd()
+                  addLock.visibility = if (ok) View.GONE else View.VISIBLE
+                  addBody.visibility = if (ok) View.VISIBLE else View.GONE
+                  if (ok && pickItems.isEmpty()) {
+                      val pm = packageManager
+                      val query = Intent(Intent.ACTION_MAIN)
+                      query.addCategory(Intent.CATEGORY_LAUNCHER)
+                      val list = pm.queryIntentActivities(query, 0)
+                          .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString(), it.loadIcon(pm)) }
+                          .filter { it.pkg != packageName }
+                          .sortedBy { it.label.lowercase() }
+                      pickItems.addAll(list)
+                  }
+                  pickAdapter.notifyDataSetChanged()
+              }
+
+              private fun refreshCards() {
+                  val pm = packageManager
+                  items.clear()
+                  for (pkg in loadSaved(this)) {
+                      try {
+                          val info = pm.getApplicationInfo(pkg, 0)
+                          items.add(AppItem(pkg, pm.getApplicationLabel(info).toString(), pm.getApplicationIcon(info)))
+                      } catch (e: PackageManager.NameNotFoundException) {
+                      }
+                  }
+                  items.sortBy { it.label.lowercase() }
+                  if (selectedPkg == null) {
+                      selectedPkg = getSharedPreferences("biblioteca", MODE_PRIVATE).getString("selected", null)
+                  }
+                  if (items.none { it.pkg == selectedPkg }) {
+                      selectedPkg = if (items.isNotEmpty()) items[0].pkg else null
+                  }
+                  cardsRow.removeAllViews()
+                  for (item in items) cardsRow.addView(makeCard(item))
+                  cardsRow.addView(makeAddCard())
+              }
+
+              private fun cardParams(): LinearLayout.LayoutParams {
+                  val lp = LinearLayout.LayoutParams(dp(110), dp(140))
+                  lp.setMargins(dp(8), dp(8), dp(8), dp(8))
+                  return lp
+              }
+
+              private fun makeCard(item: AppItem): View {
+                  val card = LinearLayout(this)
+                  card.orientation = LinearLayout.VERTICAL
+                  card.gravity = Gravity.CENTER
+                  card.setPadding(dp(8), dp(8), dp(8), dp(8))
+                  val g = bg("#7279BD", 10)
+                  if (item.pkg == selectedPkg) g.setStroke(dp(3), Color.WHITE)
+                  card.background = g
+                  val icon = ImageView(this)
+                  icon.setImageDrawable(item.icon)
+                  card.addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
+                  val label = TextView(this)
+                  label.text = item.label
+                  label.textSize = 11f
+                  label.gravity = Gravity.CENTER
+                  label.maxLines = 2
+                  label.setTextColor(Color.WHITE)
+                  card.addView(label)
+                  card.setOnClickListener {
+                      selectedPkg = item.pkg
+                      getSharedPreferences("biblioteca", MODE_PRIVATE).edit().putString("selected", item.pkg).apply()
+                      refreshCards()
+                  }
+                  card.setOnLongClickListener {
+                      val s = loadSaved(this)
+                      s.remove(item.pkg)
+                      saveSaved(this, s)
+                      toast(item.label + " quitada")
+                      refreshCards()
+                      true
+                  }
+                  card.layoutParams = cardParams()
+                  return card
+              }
+
+              private fun makeAddCard(): View {
+                  val card = TextView(this)
+                  card.text = "+"
+                  card.textSize = 36f
+                  card.gravity = Gravity.CENTER
+                  card.setTextColor(Color.WHITE)
+                  card.background = bg("#7279BD", 10)
+                  card.setOnClickListener { select(1) }
+                  card.layoutParams = cardParams()
+                  return card
+              }
+
+              private fun startGame() {
+                  val pkg = selectedPkg
+                  if (pkg == null) {
+                      toast("Primero agrega y selecciona un juego")
+                      return
+                  }
+                  if (MapperState.service == null) {
+                      toast("Activa Dairo Mouse GG en Accesibilidad y vuelve a tocar Iniciar juego")
+                      startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                      return
+                  }
+                  MapperState.floatingEnabled = true
+                  startService(Intent(this, FloatingService::class.java))
+                  val launch = packageManager.getLaunchIntentForPackage(pkg)
+                  if (launch != null) startActivity(launch) else toast("No se pudo abrir el juego")
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/PickerActivity.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.os.Bundle
+          import android.widget.ListView
+          import android.widget.Toast
+
+          class PickerActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val pm = packageManager
+                  val query = Intent(Intent.ACTION_MAIN)
+                  query.addCategory(Intent.CATEGORY_LAUNCHER)
+                  val list = pm.queryIntentActivities(query, 0)
+                      .map { AppItem(it.activityInfo.packageName, it.loadLabel(pm).toString(), it.loadIcon(pm)) }
+                      .filter { it.pkg != packageName }
+                      .sortedBy { it.label.lowercase() }
+                      .toMutableList()
+
+                  val lv = ListView(this)
+                  lv.adapter = AppAdapter(this, list)
+                  lv.setOnItemClickListener { _, _, pos, _ ->
+                      val s = loadSaved(this)
+                      s.add(list[pos].pkg)
+                      saveSaved(this, s)
+                      Toast.makeText(this, list[pos].label + " agregada", Toast.LENGTH_SHORT).show()
+                      finish()
+                  }
+                  setContentView(lv)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/AdbManager.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.content.Context
+          import android.os.Build
+          import android.security.keystore.KeyGenParameterSpec
+          import android.security.keystore.KeyProperties
+          import io.github.muntashirakon.adb.AbsAdbConnectionManager
+          import java.security.KeyPairGenerator
+          import java.security.KeyStore
+          import java.security.PrivateKey
+          import java.security.cert.Certificate
+          import java.util.Calendar
+          import javax.security.auth.x500.X500Principal
+
+          // Llave ADB guardada en el Android Keystore: el certificado lo genera el propio sistema.
+          class DaiAdbManager private constructor() : AbsAdbConnectionManager() {
+              private val priv: PrivateKey
+              private val cert: Certificate
+
+              init {
+                  setApi(Build.VERSION.SDK_INT)
+                  val ks = KeyStore.getInstance("AndroidKeyStore")
+                  ks.load(null)
+                  if (!ks.containsAlias(ALIAS)) {
+                      val notAfter = Calendar.getInstance().apply { add(Calendar.YEAR, 10) }
+                      val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
+                          .setKeySize(2048)
+                          .setDigests(KeyProperties.DIGEST_SHA512, KeyProperties.DIGEST_SHA256)
+                          .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                          .setCertificateSubject(X500Principal("CN=DairoMouseGG"))
+                          .setCertificateNotBefore(Calendar.getInstance().time)
+                          .setCertificateNotAfter(notAfter.time)
+                          .build()
+                      KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore")
+                          .apply { initialize(spec) }
+                          .generateKeyPair()
+                  }
+                  priv = ks.getKey(ALIAS, null) as PrivateKey
+                  cert = ks.getCertificate(ALIAS)
+              }
+
+              override fun getPrivateKey(): PrivateKey = priv
+              override fun getCertificate(): Certificate = cert
+              override fun getDeviceName(): String = "DairoMouseGG"
+
+              companion object {
+                  private const val ALIAS = "dairo_adb_key"
+                  @Volatile private var inst: DaiAdbManager? = null
+                  fun get(): DaiAdbManager = inst ?: synchronized(this) {
+                      inst ?: DaiAdbManager().also { inst = it }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/PairingService.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.net.nsd.NsdManager
+          import android.net.nsd.NsdServiceInfo
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import androidx.core.app.NotificationCompat
+          import androidx.core.app.RemoteInput
+
+          // Servicio en primer plano: busca el emparejamiento ADB y pide el código en la notificación.
+          class PairingService : Service() {
+              private val channelId = "pairing"
+              private val notifId = 42
+              private val replyKey = "pairing_code"
+              private val main = Handler(Looper.getMainLooper())
+              private var nsd: NsdManager? = null
+              private var listener: NsdManager.DiscoveryListener? = null
+              private var host: String? = null
+              private var port: Int = -1
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  val reply = RemoteInput.getResultsFromIntent(intent ?: Intent())
+                      ?.getCharSequence(replyKey)?.toString()
+                  if (reply != null) {
+                      pairWithCode(reply.trim())
+                      return START_STICKY
+                  }
+                  ensureChannel()
+                  startForeground(notifId, buildNotification("Busca 'Vincular dispositivo' en Depuración inalámbrica", false))
+                  startDiscovery()
+                  return START_STICKY
+              }
+
+              private fun ensureChannel() {
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      val ch = NotificationChannel(channelId, "Vinculación ADB", NotificationManager.IMPORTANCE_HIGH)
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+                  }
+              }
+
+              private fun buildNotification(text: String, showInput: Boolean): Notification {
+                  val b = NotificationCompat.Builder(this, channelId)
+                      .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                      .setContentTitle("Vincular depuración inalámbrica")
+                      .setContentText(text)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                  if (showInput) {
+                      val remote = RemoteInput.Builder(replyKey).setLabel("Código de 6 dígitos").build()
+                      val pi = PendingIntent.getService(
+                          this, 1, Intent(this, PairingService::class.java),
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                      )
+                      b.addAction(
+                          NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Escribir código", pi)
+                              .addRemoteInput(remote).build()
+                      )
+                  }
+                  return b.build()
+              }
+
+              private fun notifyUser(text: String, input: Boolean) {
+                  main.post {
+                      getSystemService(NotificationManager::class.java).notify(notifId, buildNotification(text, input))
+                  }
+              }
+
+              private fun startDiscovery() {
+                  val mgr = getSystemService(Context.NSD_SERVICE) as NsdManager
+                  nsd = mgr
+                  val l = object : NsdManager.DiscoveryListener {
+                      override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                      override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                      override fun onDiscoveryStarted(serviceType: String) {}
+                      override fun onDiscoveryStopped(serviceType: String) {}
+                      override fun onServiceLost(info: NsdServiceInfo) {}
+                      override fun onServiceFound(info: NsdServiceInfo) {
+                          mgr.resolveService(info, object : NsdManager.ResolveListener {
+                              override fun onResolveFailed(i: NsdServiceInfo, errorCode: Int) {}
+                              override fun onServiceResolved(i: NsdServiceInfo) {
+                                  host = i.host?.hostAddress
+                                  port = i.port
+                                  notifyUser("Escribe el código de 6 dígitos que muestra tu teléfono", true)
+                              }
+                          })
+                      }
+                  }
+                  listener = l
+                  mgr.discoverServices("_adb-tls-pairing._tcp.", NsdManager.PROTOCOL_DNS_SD, l)
+              }
+
+              private fun pairWithCode(code: String) {
+                  val h = host
+                  val p = port
+                  if (h == null || p <= 0) {
+                      notifyUser("Aún no encuentro el emparejamiento. Abre Vincular dispositivo en el teléfono", true)
+                      return
+                  }
+                  notifyUser("Vinculando...", false)
+                  Thread {
+                      try {
+                          DaiAdbManager.get().pair(h, p, code)
+                          notifyUser("Vinculado correctamente", false)
+                          main.postDelayed({ stopSelf() }, 3000)
+                      } catch (e: Exception) {
+                          notifyUser("No se pudo vincular. Revisa el código e inténtalo de nuevo", true)
+                      }
+                  }.start()
+              }
+
+              private fun stopDiscovery() {
+                  val l = listener
+                  if (l != null) {
+                      try { nsd?.stopServiceDiscovery(l) } catch (e: Exception) {}
+                  }
+                  listener = null
+              }
+
+              override fun onDestroy() {
+                  stopDiscovery()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Compilar APK
+        run: gradle assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DairoMouseGG
+          path: app/build/outputs/apk/debug/*.apk
+          
