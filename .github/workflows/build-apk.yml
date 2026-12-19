@@ -635,6 +635,7 @@ jobs:
           import android.graphics.Typeface
           import android.graphics.ColorFilter
           import android.graphics.DashPathEffect
+          import android.graphics.BlurMaskFilter
           import android.graphics.LinearGradient
           import android.graphics.Shader
           import android.graphics.Bitmap
@@ -720,11 +721,13 @@ jobs:
               private val oval = RectF()
               private val frame = RectF()
               private val shape = Path()
+              private val glowEdge = Paint(Paint.ANTI_ALIAS_FLAG)
 
               init {
                   shade.color = if (light) Color.parseColor("#D0FFFFFF") else Color.parseColor("#B20B0E24")
                   tint.alpha = 70
                   edge.style = Paint.Style.STROKE
+                  glowEdge.style = Paint.Style.STROKE
                   arc.style = Paint.Style.STROKE
                   arc.strokeCap = Paint.Cap.ROUND
               }
@@ -747,9 +750,13 @@ jobs:
                   tint.shader = LinearGradient(0f, 0f, wf, hf, RGB_COLORS, null, Shader.TileMode.CLAMP)
                   val s = SweepGradient(wf / 2f, hf / 2f, RGB_COLORS, null)
                   edge.shader = s
+                  glowEdge.shader = s
+                  glowEdge.strokeWidth = dens * 6f
+                  glowEdge.maskFilter = BlurMaskFilter(dens * 5f, BlurMaskFilter.Blur.OUTER)
+                  glowEdge.alpha = 170
                   arc.shader = s
-                  edge.strokeWidth = dens * 2f
-                  arc.strokeWidth = dens * 2f
+                  edge.strokeWidth = dens * 3f
+                  arc.strokeWidth = dens * 3f
                   arc.pathEffect = DashPathEffect(floatArrayOf(dens * 6f, dens * 5f), 0f)
                   val cx = wf * 0.2f
                   val cy = hf / 2f
@@ -768,6 +775,7 @@ jobs:
                   mat.setRotate(ang, width / 2f, height / 2f)
                   edge.shader?.setLocalMatrix(mat)
                   arc.shader?.setLocalMatrix(mat)
+                  canvas.drawPath(shape, glowEdge)
                   canvas.drawPath(shape, edge)
                   canvas.drawArc(oval, -45f, 90f, false, arc)
                   postInvalidateDelayed(50)
@@ -793,6 +801,52 @@ jobs:
                   super.onDraw(canvas)
                   postInvalidateDelayed(60)
               }
+          }
+
+          // Botón rectangular con relleno y borde RGB giratorio
+          class RgbFrame(private val fill: Int, private val dens: Float) : Drawable() {
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val mat = Matrix()
+              private val handler = Handler(Looper.getMainLooper())
+              private val tick = Runnable { invalidateSelf() }
+              private val frame = RectF()
+
+              init {
+                  paint.style = Paint.Style.STROKE
+                  fillPaint.style = Paint.Style.FILL
+                  fillPaint.color = fill
+                  glow.style = Paint.Style.STROKE
+                  glow.alpha = 160
+              }
+
+              override fun onBoundsChange(bounds: Rect) {
+                  super.onBoundsChange(bounds)
+                  frame.set(bounds)
+                  paint.shader = SweepGradient(bounds.exactCenterX(), bounds.exactCenterY(), RGB_COLORS, null)
+                  paint.strokeWidth = dens * 3f
+                  glow.shader = paint.shader
+                  glow.strokeWidth = dens * 6f
+                  glow.maskFilter = BlurMaskFilter(dens * 4f, BlurMaskFilter.Blur.OUTER)
+              }
+
+              override fun draw(canvas: Canvas) {
+                  canvas.drawRect(frame, fillPaint)
+                  val b = bounds
+                  val ang = (SystemClock.uptimeMillis() % 4000L) / 4000f * 360f
+                  mat.setRotate(ang, b.exactCenterX(), b.exactCenterY())
+                  paint.shader?.setLocalMatrix(mat)
+                  val h = paint.strokeWidth / 2f
+                  canvas.drawRect(frame.left + h, frame.top + h, frame.right - h, frame.bottom - h, glow)
+                  canvas.drawRect(frame.left + h, frame.top + h, frame.right - h, frame.bottom - h, paint)
+                  handler.removeCallbacks(tick)
+                  handler.postDelayed(tick, 50)
+              }
+
+              override fun setAlpha(alpha: Int) {}
+              override fun setColorFilter(colorFilter: ColorFilter?) {}
+              override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
           }
 
           // Boton hexagonal con borde RGB giratorio
@@ -859,7 +913,7 @@ jobs:
                   super.onBoundsChange(bounds)
                   frame.set(bounds)
                   border.shader = SweepGradient(bounds.exactCenterX(), bounds.exactCenterY(), RGB_COLORS, null)
-                  border.strokeWidth = dens * 2f
+                  border.strokeWidth = dens * 3f
               }
 
               override fun draw(canvas: Canvas) {
@@ -1355,14 +1409,14 @@ jobs:
                   col.orientation = LinearLayout.VERTICAL
                   col.gravity = Gravity.CENTER_HORIZONTAL
                   col.setPadding(dp(1), dp(1), dp(1), dp(1))
-                  col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(60), dp(60)))
+                  col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(56), dp(56)))
                   if (label.isNotEmpty()) {
                       val t = RgbText(this)
                       t.text = label
                       t.textSize = 12f
                       t.setTextColor(Color.WHITE)
                       t.gravity = Gravity.CENTER
-                      col.addView(t, LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT))
+                      col.addView(t, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
                   }
                   col.setOnClickListener { action() }
                   return col
@@ -1382,7 +1436,7 @@ jobs:
               private fun showMenu() {
                   hideSettings()
                   val screenW = resources.displayMetrics.widthPixels
-                  val panelW = Math.min(dp(300), (screenW * 0.42f).toInt())
+                  val panelW = Math.min(dp(230), (screenW * 0.36f).toInt())
 
                   val root = FrameLayout(this)
                   root.addView(RgbPanelBg(this), FrameLayout.LayoutParams(
@@ -1392,6 +1446,14 @@ jobs:
                   val col = LinearLayout(this)
                   col.orientation = LinearLayout.VERTICAL
                   col.setPadding(0, dp(8), 0, dp(8))
+
+                  val title = RgbText(this)
+                  title.text = "DAIRO MOUSE GG"
+                  title.textSize = 13f
+                  title.gravity = Gravity.CENTER
+                  title.setTypeface(null, Typeface.BOLD)
+                  title.setPadding(0, dp(4), 0, dp(10))
+                  col.addView(title)
 
                   val top = LinearLayout(this)
                   top.orientation = LinearLayout.HORIZONTAL
@@ -2855,7 +2917,7 @@ jobs:
                   currentPage = i
                   for (k in pages.indices) {
                       pages[k].visibility = if (k == i) View.VISIBLE else View.GONE
-                      tabs[k].setBackgroundColor(Color.parseColor(if (k == i) "#5662FF" else "#444AAA"))
+                      tabs[k].background = RgbFrame(Color.parseColor(if (k == i) "#5662FF" else "#444AAA"), resources.displayMetrics.density)
                   }
                   refreshAll()
               }
@@ -2975,7 +3037,7 @@ jobs:
                   card.orientation = LinearLayout.VERTICAL
                   card.gravity = Gravity.CENTER
                   card.setPadding(dp(8), dp(8), dp(8), dp(8))
-                  val g = bg("#A60B0E24", 14)
+                  val g = bg("#2A0B0E24", 14)
                   if (item.pkg == selectedPkg) g.setStroke(dp(3), Color.WHITE)
                   card.background = g
                   val icon = ImageView(this)
@@ -3012,7 +3074,7 @@ jobs:
                   card.textSize = 36f
                   card.gravity = Gravity.CENTER
                   card.setTextColor(Color.WHITE)
-                  card.background = bg("#A60B0E24", 14)
+                  card.background = bg("#2A0B0E24", 14)
                   card.setOnClickListener { select(1) }
                   card.layoutParams = cardParams()
                   return card
