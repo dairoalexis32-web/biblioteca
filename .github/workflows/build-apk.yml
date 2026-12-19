@@ -74,8 +74,8 @@ jobs:
                   applicationId = "com.tunombre.biblioteca"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 7
-                  versionName = "1.0-beta"
+                  versionCode = 8
+                  versionName = "1.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -336,7 +336,7 @@ jobs:
                   val path = Path()
                   path.moveTo(x, y)
                   val gesture = GestureDescription.Builder()
-                      .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+                      .addStroke(GestureDescription.StrokeDescription(path, 0, getSharedPreferences("ajustes", Context.MODE_PRIVATE).getInt("tapMs", 60).toLong()))
                       .build()
                   dispatchGesture(gesture, null, null)
                   MapperState.floating?.showTouchDot(x, y)
@@ -805,7 +805,7 @@ jobs:
                   } else {
                       wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   }
-                  val size = dp(44)
+                  val size = dp(48)
                   bubbleParams = newParams(size, size)
                   bubbleParams.x = dp(16)
                   bubbleParams.y = dp(24)
@@ -1034,12 +1034,19 @@ jobs:
                                   wm.updateViewLayout(v, bubbleParams)
                               }
                               MotionEvent.ACTION_UP -> {
-                                  if (!moved && SystemClock.uptimeMillis() - lastOutsideHide > 350L) toggleMenu()
+                                  if (moved) snapBubble(v) else if (SystemClock.uptimeMillis() - lastOutsideHide > 350L) toggleMenu()
                               }
                           }
                           return true
                       }
                   }
+              }
+
+              private fun snapBubble(v: View) {
+                  val sw = resources.displayMetrics.widthPixels
+                  val size = bubbleParams.width
+                  bubbleParams.x = if (bubbleParams.x + size / 2 < sw / 2) dp(6) else sw - size - dp(6)
+                  try { wm.updateViewLayout(v, bubbleParams) } catch (e: Exception) {}
               }
 
               private fun toggleMenu() {
@@ -1126,6 +1133,10 @@ jobs:
                   val top = LinearLayout(this)
                   top.orientation = LinearLayout.HORIZONTAL
                   top.addView(hexItem("🏠", "") { goHome() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(hexItem("↩", "") {
+                      MapperState.service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                      hideMenu()
+                  }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                   top.addView(hexItem("⚙", "") { showSettings() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                   top.addView(hexItem("✕", "") { hideMenu() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                   col.addView(top)
@@ -1348,6 +1359,10 @@ jobs:
                   col.addView(sliderRow("Transparencia del logo de GG", 10, 100, prefs().getInt("logoAlpha", 70)) { v ->
                       prefs().edit().putInt("logoAlpha", v).apply()
                       bubble.alpha = v / 100f
+                  })
+
+                  col.addView(sliderRow("Velocidad de respuesta de teclas (ms, menor = más rápido)", 20, 120, prefs().getInt("tapMs", 60)) { v ->
+                      prefs().edit().putInt("tapMs", v).apply()
                   })
 
                   col.addView(header("Configuración del mouse"))
@@ -1758,7 +1773,10 @@ jobs:
                   super.onCreate(savedInstanceState)
                   val root = LinearLayout(this)
                   root.orientation = LinearLayout.VERTICAL
-                  root.setBackgroundColor(Color.parseColor("#DDDEFB"))
+                  root.background = GradientDrawable(
+                      GradientDrawable.Orientation.TL_BR,
+                      intArrayOf(Color.parseColor("#FF9A9E"), Color.parseColor("#FAD0C4"), Color.parseColor("#A1C4FD"), Color.parseColor("#C2E9FB"), Color.parseColor("#B5FFD9"))
+                  )
 
                   val content = FrameLayout(this)
                   pages.add(buildHome())
@@ -2408,7 +2426,7 @@ jobs:
               }
 
               private fun cardParams(): LinearLayout.LayoutParams {
-                  val lp = LinearLayout.LayoutParams(dp(150), dp(200))
+                  val lp = LinearLayout.LayoutParams(dp(110), dp(140))
                   lp.setMargins(dp(8), dp(8), dp(8), dp(8))
                   return lp
               }
@@ -2423,10 +2441,10 @@ jobs:
                   card.background = g
                   val icon = ImageView(this)
                   icon.setImageDrawable(item.icon)
-                  card.addView(icon, LinearLayout.LayoutParams(dp(72), dp(72)))
+                  card.addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
                   val label = TextView(this)
                   label.text = item.label
-                  label.textSize = 14f
+                  label.textSize = 11f
                   label.gravity = Gravity.CENTER
                   label.maxLines = 2
                   label.setTextColor(Color.WHITE)
@@ -2451,7 +2469,7 @@ jobs:
               private fun makeAddCard(): View {
                   val card = TextView(this)
                   card.text = "+"
-                  card.textSize = 56f
+                  card.textSize = 36f
                   card.gravity = Gravity.CENTER
                   card.setTextColor(Color.WHITE)
                   card.background = bg("#7279BD", 10)
