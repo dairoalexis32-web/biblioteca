@@ -74,8 +74,8 @@ jobs:
                   applicationId = "com.tunombre.biblioteca"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 6
-                  versionName = "0.8-beta"
+                  versionCode = 7
+                  versionName = "1.0-beta"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -339,6 +339,7 @@ jobs:
                       .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
                       .build()
                   dispatchGesture(gesture, null, null)
+                  MapperState.floating?.showTouchDot(x, y)
               }
           }
           EOF
@@ -408,6 +409,22 @@ jobs:
                       lastErr = (c.javaClass.simpleName + " " + (c.message ?: "")).take(70)
                       ""
                   }
+              }
+
+              fun exec(cmd: String): String {
+                  return run(cmd + " 2>&1")
+              }
+
+              fun getSetting(ns: String, key: String): String {
+                  return run("settings get " + ns + " " + key + " 2>&1").trim()
+              }
+
+              fun putSetting(ns: String, key: String, value: String) {
+                  run("settings put " + ns + " " + key + " " + value + " 2>&1")
+              }
+
+              fun delSetting(ns: String, key: String) {
+                  run("settings delete " + ns + " " + key + " 2>&1")
               }
 
               // ---------- Metodo 1: --latency ----------
@@ -572,6 +589,115 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/java/com/tunombre/biblioteca/Widgets.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.content.Context
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Matrix
+          import android.graphics.Paint
+          import android.graphics.Path
+          import android.graphics.SweepGradient
+          import android.graphics.Typeface
+          import android.os.SystemClock
+          import android.view.View
+
+          // Boton flotante GG: anillo RGB que gira suave, centro oscuro y discreto
+          class RgbBubble(ctx: Context) : View(ctx) {
+              private val ring = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val mat = Matrix()
+              private var shader: SweepGradient? = null
+
+              init {
+                  ring.style = Paint.Style.STROKE
+                  glow.style = Paint.Style.STROKE
+                  fill.style = Paint.Style.FILL
+                  fill.color = Color.parseColor("#E8090A16")
+                  txt.color = Color.WHITE
+                  txt.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                  txt.textAlign = Paint.Align.CENTER
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  val colors = intArrayOf(
+                      Color.parseColor("#FF2D55"), Color.parseColor("#FF9F0A"), Color.parseColor("#FFE60A"),
+                      Color.parseColor("#30D158"), Color.parseColor("#0AE4FF"), Color.parseColor("#5E5CE6"),
+                      Color.parseColor("#BF5AF2"), Color.parseColor("#FF2D55")
+                  )
+                  val s = SweepGradient(w / 2f, h / 2f, colors, null)
+                  shader = s
+                  ring.shader = s
+                  glow.shader = s
+                  ring.strokeWidth = w * 0.07f
+                  glow.strokeWidth = w * 0.15f
+                  glow.alpha = 60
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val cx = w / 2f
+                  val cy = h / 2f
+                  val r = Math.min(w, h) / 2f - glow.strokeWidth / 2f
+                  val ang = (SystemClock.uptimeMillis() % 4000L) / 4000f * 360f
+                  mat.setRotate(ang, cx, cy)
+                  shader?.setLocalMatrix(mat)
+                  canvas.drawCircle(cx, cy, r, glow)
+                  canvas.drawCircle(cx, cy, r, fill)
+                  canvas.drawCircle(cx, cy, r, ring)
+                  txt.textSize = r * 0.85f
+                  val ty = cy - (txt.descent() + txt.ascent()) / 2f
+                  canvas.drawText("GG", cx, ty, txt)
+                  postInvalidateDelayed(60)
+              }
+          }
+
+          // Boton hexagonal del panel lateral
+          class HexButton(ctx: Context, private val symbol: String) : View(ctx) {
+              private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val path = Path()
+
+              init {
+                  stroke.style = Paint.Style.STROKE
+                  stroke.color = Color.parseColor("#7C84FF")
+                  fill.style = Paint.Style.FILL
+                  fill.color = Color.parseColor("#26285E")
+                  txt.color = Color.WHITE
+                  txt.textAlign = Paint.Align.CENTER
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val cx = w / 2f
+                  val cy = h / 2f
+                  val r = Math.min(w, h) / 2f - 4f
+                  stroke.strokeWidth = w * 0.05f
+                  path.reset()
+                  for (i in 0 until 6) {
+                      val a = Math.toRadians((60 * i - 90).toDouble())
+                      val x = cx + (r * Math.cos(a)).toFloat()
+                      val y = cy + (r * Math.sin(a)).toFloat()
+                      if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                  }
+                  path.close()
+                  canvas.drawPath(path, fill)
+                  canvas.drawPath(path, stroke)
+                  txt.textSize = r * 0.9f
+                  val ty = cy - (txt.descent() + txt.ascent()) / 2f
+                  canvas.drawText(symbol, cx, ty, txt)
+              }
+          }
+          EOF
+
+
           cat > app/src/main/java/com/tunombre/biblioteca/FloatingService.kt << 'EOF'
           package com.tunombre.biblioteca
 
@@ -580,9 +706,13 @@ jobs:
           import android.content.IntentFilter
           import android.graphics.Color
           import android.graphics.PixelFormat
+          import android.graphics.Typeface
           import android.graphics.drawable.GradientDrawable
           import android.os.BatteryManager
+          import android.os.Handler
           import android.os.IBinder
+          import android.os.Looper
+          import android.os.SystemClock
           import android.provider.Settings
           import android.view.Choreographer
           import android.view.Gravity
@@ -594,26 +724,30 @@ jobs:
           import android.widget.Button
           import android.widget.FrameLayout
           import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.Switch
           import android.widget.TextView
           import android.widget.Toast
 
           class FloatingService : Service() {
               private lateinit var wm: WindowManager
               private lateinit var bubbleParams: WindowManager.LayoutParams
-              private lateinit var bubble: TextView
+              private lateinit var bubble: RgbBubble
               private var bubbleAdded = false
-              private var menu: LinearLayout? = null
+              private var menu: View? = null
+              private var settingsPanel: View? = null
               private var mapLayer: FrameLayout? = null
               private var stats: TextView? = null
               private var statsWanted = false
               private var frames = 0
               private var lastMs = 0L
               private var fps = 0
-              @Volatile private var gameFps = -1
-              @Volatile private var shizukuOk = false
-              @Volatile private var running = false
-              private var poller: Thread? = null
+              private var hzApplied = false
+              private var lastOutsideHide = 0L
+              private val handler = Handler(Looper.getMainLooper())
               private var overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+              private val pointerRunnable = Runnable { applyPointer() }
 
               private val frameCb = object : Choreographer.FrameCallback {
                   override fun doFrame(frameTimeNanos: Long) {
@@ -641,6 +775,15 @@ jobs:
 
               private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
+              private fun prefs() = getSharedPreferences("ajustes", MODE_PRIVATE)
+
+              private fun rounded(color: String, radius: Int): GradientDrawable {
+                  val g = GradientDrawable()
+                  g.setColor(Color.parseColor(color))
+                  g.cornerRadius = dp(radius).toFloat()
+                  return g
+              }
+
               private fun newParams(w: Int, h: Int): WindowManager.LayoutParams {
                   val p = WindowManager.LayoutParams(
                       w, h,
@@ -662,20 +805,13 @@ jobs:
                   } else {
                       wm = getSystemService(WINDOW_SERVICE) as WindowManager
                   }
-                  val size = dp(56)
+                  val size = dp(44)
                   bubbleParams = newParams(size, size)
                   bubbleParams.x = dp(16)
                   bubbleParams.y = dp(24)
 
-                  val b = TextView(this)
-                  b.text = "GG"
-                  b.setTextColor(Color.WHITE)
-                  b.textSize = 16f
-                  b.gravity = Gravity.CENTER
-                  val bg = GradientDrawable()
-                  bg.shape = GradientDrawable.OVAL
-                  bg.setColor(Color.parseColor("#E53935"))
-                  b.background = bg
+                  val b = RgbBubble(this)
+                  b.alpha = prefs().getInt("logoAlpha", 70) / 100f
                   b.setOnTouchListener(dragListener())
                   bubble = b
 
@@ -687,11 +823,13 @@ jobs:
                   if (MapperState.gameActive) {
                       attachBubble()
                       if (statsWanted) showStats() else hideStats()
+                      if (!hzApplied) applyHz(false)
                   } else {
-                      hideMenu()
+                      hidePanels()
                       closeMapLayer()
                       hideStats()
                       detachBubble()
+                      if (hzApplied) restoreHz()
                   }
               }
 
@@ -707,17 +845,58 @@ jobs:
 
               private fun detachBubble() {
                   if (!bubbleAdded) return
-                  wm.removeView(bubble)
+                  try {
+                      wm.removeView(bubble)
+                  } catch (e: Exception) {
+                  }
                   bubbleAdded = false
               }
+
+              // ---------- Punto de contacto ----------
+
+              fun showTouchDot(x: Float, y: Float) {
+                  if (!prefs().getBoolean("touchDots", false)) return
+                  handler.post {
+                      try {
+                          val d = dp(30)
+                          val v = View(this)
+                          val g = GradientDrawable()
+                          g.shape = GradientDrawable.OVAL
+                          g.setColor(Color.parseColor("#6600E5FF"))
+                          g.setStroke(dp(2), Color.WHITE)
+                          v.background = g
+                          val p = WindowManager.LayoutParams(
+                              d, d,
+                              overlayType,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                  WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                                  WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                              PixelFormat.TRANSLUCENT
+                          )
+                          p.gravity = Gravity.TOP or Gravity.START
+                          p.x = (x - d / 2f).toInt()
+                          p.y = (y - d / 2f).toInt()
+                          wm.addView(v, p)
+                          handler.postDelayed({
+                              try {
+                                  wm.removeView(v)
+                              } catch (e: Exception) {
+                              }
+                          }, 250)
+                      } catch (e: Exception) {
+                      }
+                  }
+              }
+
+              // ---------- Estadisticas (Hz y temperatura) ----------
 
               private fun showStats() {
                   if (stats != null) return
                   val t = TextView(this)
-                  t.setTextColor(Color.GREEN)
+                  t.setTextColor(Color.parseColor("#7CFFB2"))
                   t.textSize = 12f
-                  t.setBackgroundColor(Color.parseColor("#99000000"))
-                  t.setPadding(dp(8), dp(4), dp(8), dp(4))
+                  t.background = rounded("#99000000", 10)
+                  t.setPadding(dp(10), dp(4), dp(10), dp(4))
                   val p = WindowManager.LayoutParams(
                       WindowManager.LayoutParams.WRAP_CONTENT,
                       WindowManager.LayoutParams.WRAP_CONTENT,
@@ -739,7 +918,10 @@ jobs:
                   Choreographer.getInstance().removeFrameCallback(frameCb)
                   val s = stats
                   if (s != null) {
-                      wm.removeView(s)
+                      try {
+                          wm.removeView(s)
+                      } catch (e: Exception) {
+                      }
                       stats = null
                   }
               }
@@ -750,36 +932,78 @@ jobs:
                   val raw = i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
                   val temp = "%.1f".format(raw / 10f)
                   val f = if (fps > 0) fps.toString() else "--"
-                  val head = "Pantalla: " + f + " Hz"
-                  s.text = head + "   Temp: " + temp + "°C"
+                  s.text = "Pantalla: " + f + " Hz   Temp: " + temp + "°C"
               }
 
-              private fun startPoller() {
-                  if (poller != null) return
-                  running = true
-                  val t = Thread {
-                      while (running) {
-                          val pkg = MapperState.gamePkg
-                          shizukuOk = ShizukuHelper.granted()
-                          gameFps = if (pkg != null && shizukuOk) ShizukuHelper.readFps(pkg) else -1
-                          val s = stats
-                          s?.post { updateStats() }
-                          try {
-                              Thread.sleep(1000)
-                          } catch (e: InterruptedException) {
-                              break
-                          }
-                      }
+              // ---------- Tasa de refresco forzada (Shizuku) ----------
+
+              private fun applyHz(notify: Boolean) {
+                  val p = prefs()
+                  val hz = p.getInt("hz", 0)
+                  if (hz <= 0) return
+                  if (p.getBoolean("compat", false) || !ShizukuHelper.granted()) {
+                      if (notify) Toast.makeText(this, "Activa Shizuku para forzar la frecuencia", Toast.LENGTH_LONG).show()
+                      return
                   }
-                  t.start()
-                  poller = t
+                  hzApplied = true
+                  Thread {
+                      val pr = prefs()
+                      if (!pr.contains("hz_orig_min")) {
+                          pr.edit()
+                              .putString("hz_orig_min", ShizukuHelper.getSetting("system", "min_refresh_rate"))
+                              .putString("hz_orig_peak", ShizukuHelper.getSetting("system", "peak_refresh_rate"))
+                              .apply()
+                      }
+                      ShizukuHelper.putSetting("system", "min_refresh_rate", hz.toString() + ".0")
+                      ShizukuHelper.putSetting("system", "peak_refresh_rate", hz.toString() + ".0")
+                  }.start()
               }
 
-              private fun stopPoller() {
-                  running = false
-                  poller?.interrupt()
-                  poller = null
+              private fun restoreHz() {
+                  hzApplied = false
+                  val p = prefs()
+                  if (!p.contains("hz_orig_min")) return
+                  val oMin = p.getString("hz_orig_min", "null") ?: "null"
+                  val oPeak = p.getString("hz_orig_peak", "null") ?: "null"
+                  p.edit().remove("hz_orig_min").remove("hz_orig_peak").apply()
+                  Thread {
+                      restoreOne("min_refresh_rate", oMin)
+                      restoreOne("peak_refresh_rate", oPeak)
+                  }.start()
               }
+
+              private fun restoreOne(key: String, old: String) {
+                  if (old == "null" || old.isEmpty()) {
+                      ShizukuHelper.delSetting("system", key)
+                  } else {
+                      ShizukuHelper.putSetting("system", key, old)
+                  }
+              }
+
+              // ---------- Mouse (sensibilidad, tamano y color del puntero) ----------
+
+              private fun schedulePointer() {
+                  handler.removeCallbacks(pointerRunnable)
+                  handler.postDelayed(pointerRunnable, 600)
+              }
+
+              private fun applyPointer() {
+                  val p = prefs()
+                  if (p.getBoolean("compat", false) || !ShizukuHelper.granted()) {
+                      Toast.makeText(this, "Activa Shizuku para cambiar el mouse", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  val speed = Math.round(-7.0 + p.getInt("sens", 5) * 1.4).toInt()
+                  val scale = 1.0 + 0.5 * p.getInt("ptrSize", 0)
+                  val fill = p.getInt("ptrStyle", 0)
+                  Thread {
+                      ShizukuHelper.putSetting("system", "pointer_speed", speed.toString())
+                      ShizukuHelper.putSetting("system", "pointer_scale", scale.toString())
+                      ShizukuHelper.putSetting("system", "pointer_fill_style", fill.toString())
+                  }.start()
+              }
+
+              // ---------- Arrastrar el boton ----------
 
               private fun dragListener(): View.OnTouchListener {
                   return object : View.OnTouchListener {
@@ -810,7 +1034,7 @@ jobs:
                                   wm.updateViewLayout(v, bubbleParams)
                               }
                               MotionEvent.ACTION_UP -> {
-                                  if (!moved) toggleMenu()
+                                  if (!moved && SystemClock.uptimeMillis() - lastOutsideHide > 350L) toggleMenu()
                               }
                           }
                           return true
@@ -822,72 +1046,397 @@ jobs:
                   if (menu == null) showMenu() else hideMenu()
               }
 
+              private fun hidePanels() {
+                  hideMenu()
+                  hideSettings()
+              }
+
               private fun hideMenu() {
                   val m = menu
                   if (m != null) {
-                      wm.removeView(m)
+                      try {
+                          wm.removeView(m)
+                      } catch (e: Exception) {
+                      }
                       menu = null
                   }
               }
 
-              private fun addItem(m: LinearLayout, text: String, action: () -> Unit) {
-                  val b = Button(this)
-                  b.text = text
-                  b.textSize = 12f
-                  b.minHeight = dp(36)
-                  b.minimumHeight = dp(36)
-                  b.setPadding(dp(10), 0, dp(10), 0)
-                  b.setOnClickListener { action() }
-                  m.addView(b)
+              private fun hideSettings() {
+                  val s = settingsPanel
+                  if (s != null) {
+                      try {
+                          wm.removeView(s)
+                      } catch (e: Exception) {
+                      }
+                      settingsPanel = null
+                  }
+              }
+
+              // ---------- Panel lateral con botones hexagonales ----------
+
+              private fun hexItem(symbol: String, label: String, action: () -> Unit): View {
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.gravity = Gravity.CENTER_HORIZONTAL
+                  col.setPadding(dp(4), dp(6), dp(4), dp(6))
+                  col.addView(HexButton(this, symbol), LinearLayout.LayoutParams(dp(56), dp(56)))
+                  if (label.isNotEmpty()) {
+                      val t = TextView(this)
+                      t.text = label
+                      t.textSize = 12f
+                      t.setTextColor(Color.WHITE)
+                      t.gravity = Gravity.CENTER
+                      col.addView(t, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
+                  }
+                  col.setOnClickListener { action() }
+                  return col
+              }
+
+              private fun goHome() {
+                  hideMenu()
+                  try {
+                      val i = Intent(this, MainActivity::class.java)
+                      i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                      startActivity(i)
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "No se pudo abrir la app", Toast.LENGTH_SHORT).show()
+                  }
               }
 
               private fun showMenu() {
-                  val m = LinearLayout(this)
-                  m.orientation = LinearLayout.VERTICAL
-                  m.setBackgroundColor(Color.parseColor("#EE222222"))
-                  m.setPadding(dp(8), dp(8), dp(8), dp(8))
+                  hideSettings()
+                  val screenW = resources.displayMetrics.widthPixels
+                  val panelW = Math.min(dp(330), (screenW * 0.5f).toInt())
 
-                  addItem(m, "Mapear teclado") {
+                  val root = FrameLayout(this)
+                  val g = GradientDrawable(
+                      GradientDrawable.Orientation.LEFT_RIGHT,
+                      intArrayOf(Color.parseColor("#F0231F6B"), Color.parseColor("#E6120F3A"))
+                  )
+                  val rr = dp(36).toFloat()
+                  g.cornerRadii = floatArrayOf(0f, 0f, rr, rr, rr, rr, 0f, 0f)
+                  root.background = g
+
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.setPadding(dp(16), dp(16), dp(24), dp(16))
+
+                  val top = LinearLayout(this)
+                  top.orientation = LinearLayout.HORIZONTAL
+                  top.addView(hexItem("🏠", "") { goHome() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(hexItem("⚙", "") { showSettings() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(hexItem("✕", "") { hideMenu() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  col.addView(top)
+
+                  val items = ArrayList<View>()
+                  items.add(hexItem("⌨", "Editar keymap") {
                       hideMenu()
                       startKeyMapping()
-                  }
-                  val toggleText = if (MapperState.enabled) "Pausar mapeo" else "Activar mapeo"
-                  addItem(m, toggleText) {
+                  })
+                  items.add(hexItem("🗑", "Borrar mapeos") {
+                      getSharedPreferences("mapa", MODE_PRIVATE).edit().clear().apply()
+                      Toast.makeText(this, "Mapeos borrados", Toast.LENGTH_SHORT).show()
+                      hideMenu()
+                  })
+                  val on = MapperState.enabled
+                  items.add(hexItem(if (on) "⏸" else "▶", if (on) "Pausar mapeo" else "Activar mapeo") {
                       MapperState.enabled = !MapperState.enabled
                       val msg = if (MapperState.enabled) "Mapeo activado" else "Mapeo en pausa"
                       Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                       hideMenu()
-                  }
-                  val statsText = if (statsWanted) "Ocultar Hz y temperatura" else "Ver Hz y temperatura"
-                  addItem(m, statsText) {
+                  })
+                  items.add(hexItem("📊", if (statsWanted) "Ocultar Hz y temp." else "Ver Hz y temp.") {
                       statsWanted = !statsWanted
                       hideMenu()
                       refresh()
-                  }
-           addItem(m, "Borrar mapeos") {
-                      getSharedPreferences("mapa", MODE_PRIVATE).edit().clear().apply()
-                      Toast.makeText(this, "Mapeos borrados", Toast.LENGTH_SHORT).show()
-                      hideMenu()
-                  }
-                  addItem(m, "Cerrar botón") {
+                  })
+                  items.add(hexItem("⏻", "Cerrar botón") {
                       MapperState.floatingEnabled = false
                       stopSelf()
+                  })
+
+                  var i = 0
+                  while (i < items.size) {
+                      val row = LinearLayout(this)
+                      row.orientation = LinearLayout.HORIZONTAL
+                      row.addView(items[i], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                      if (i + 1 < items.size) {
+                          row.addView(items[i + 1], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                      } else {
+                          row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                      }
+                      col.addView(row)
+                      i += 2
+                  }
+                  scroll.addView(col)
+                  root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                  root.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_OUTSIDE) {
+                          lastOutsideHide = SystemClock.uptimeMillis()
+                          hideMenu()
+                      }
+                      false
                   }
 
-                  val p = newParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
-                  val maxX = resources.displayMetrics.widthPixels - dp(220)
-                  val maxY = resources.displayMetrics.heightPixels - dp(260)
-                  p.x = (bubbleParams.x + dp(64)).coerceIn(0, maxOf(0, maxX))
-                  p.y = bubbleParams.y.coerceIn(0, maxOf(0, maxY))
-                  wm.addView(m, p)
-                  menu = m
+                  val p = WindowManager.LayoutParams(
+                      panelW,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                          WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.START
+                  wm.addView(root, p)
+                  menu = root
               }
+
+              // ---------- Panel "Ajustes basicos" ----------
+
+              private fun rowBox(): LinearLayout {
+                  val r = LinearLayout(this)
+                  r.orientation = LinearLayout.HORIZONTAL
+                  r.gravity = Gravity.CENTER_VERTICAL
+                  r.setPadding(dp(16), dp(10), dp(16), dp(10))
+                  return r
+              }
+
+              private fun rowLabel(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 15f
+                  t.setTextColor(Color.WHITE)
+                  return t
+              }
+
+              private fun header(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 14f
+                  t.setTextColor(Color.parseColor("#5662FF"))
+                  t.setBackgroundColor(Color.WHITE)
+                  t.setPadding(dp(16), dp(8), dp(16), dp(8))
+                  return t
+              }
+
+              private fun circleButton(text: String, action: () -> Unit): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 18f
+                  t.gravity = Gravity.CENTER
+                  t.setTextColor(Color.WHITE)
+                  val g = GradientDrawable()
+                  g.shape = GradientDrawable.OVAL
+                  g.setColor(Color.TRANSPARENT)
+                  g.setStroke(dp(2), Color.WHITE)
+                  t.background = g
+                  t.setOnClickListener { action() }
+                  return t
+              }
+
+              private fun switchRow(text: String, key: String, def: Boolean): View {
+                  val row = rowBox()
+                  row.addView(rowLabel(text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val sw = Switch(this)
+                  sw.isChecked = prefs().getBoolean(key, def)
+                  sw.setOnCheckedChangeListener { _, checked ->
+                      prefs().edit().putBoolean(key, checked).apply()
+                  }
+                  row.addView(sw)
+                  return row
+              }
+
+              private fun sliderRow(text: String, min: Int, max: Int, cur: Int, onChange: (Int) -> Unit): View {
+                  val row = rowBox()
+                  row.addView(rowLabel(text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val right = LinearLayout(this)
+                  right.orientation = LinearLayout.VERTICAL
+                  right.gravity = Gravity.CENTER_HORIZONTAL
+                  val value = TextView(this)
+                  value.setTextColor(Color.WHITE)
+                  value.textSize = 13f
+                  value.gravity = Gravity.CENTER
+                  value.text = cur.toString()
+                  right.addView(value)
+                  val line = LinearLayout(this)
+                  line.orientation = LinearLayout.HORIZONTAL
+                  line.gravity = Gravity.CENTER_VERTICAL
+                  val seek = SeekBar(this)
+                  seek.max = max - min
+                  seek.progress = cur - min
+                  seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                          value.text = (min + progress).toString()
+                          onChange(min + progress)
+                      }
+
+                      override fun onStartTrackingTouch(sb: SeekBar?) {}
+
+                      override fun onStopTrackingTouch(sb: SeekBar?) {}
+                  })
+                  val minus = circleButton("-") { seek.progress = Math.max(0, seek.progress - 1) }
+                  val plus = circleButton("+") { seek.progress = Math.min(seek.max, seek.progress + 1) }
+                  line.addView(minus, LinearLayout.LayoutParams(dp(34), dp(34)))
+                  line.addView(seek, LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT))
+                  line.addView(plus, LinearLayout.LayoutParams(dp(34), dp(34)))
+                  right.addView(line)
+                  row.addView(right)
+                  return row
+              }
+
+              private fun segRow(text: String, options: Array<String>, cur: Int, onPick: (Int) -> Unit): View {
+                  val row = rowBox()
+                  row.addView(rowLabel(text), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.HORIZONTAL
+                  box.background = rounded("#D9DCFF", 8)
+                  val views = ArrayList<TextView>()
+                  fun paint(sel: Int) {
+                      for (k in views.indices) {
+                          val isOn = k == sel
+                          views[k].setTextColor(Color.parseColor(if (isOn) "#4B56E0" else "#7F88F0"))
+                          views[k].background = if (isOn) rounded("#FFFFFF", 8) else null
+                      }
+                  }
+                  for (k in options.indices) {
+                      val t = TextView(this)
+                      t.text = options[k]
+                      t.textSize = 14f
+                      t.gravity = Gravity.CENTER
+                      t.setPadding(dp(12), dp(8), dp(12), dp(8))
+                      t.setOnClickListener {
+                          paint(k)
+                          onPick(k)
+                      }
+                      views.add(t)
+                      box.addView(t)
+                  }
+                  paint(cur)
+                  row.addView(box)
+                  return row
+              }
+
+              private fun showSettings() {
+                  hideMenu()
+                  hideSettings()
+                  val screenW = resources.displayMetrics.widthPixels
+                  val panelW = Math.min(dp(540), (screenW * 0.62f).toInt())
+
+                  val root = LinearLayout(this)
+                  root.orientation = LinearLayout.VERTICAL
+                  root.setBackgroundColor(Color.parseColor("#F5525EFF"))
+
+                  val title = TextView(this)
+                  title.text = "Ajustes básicos"
+                  title.textSize = 20f
+                  title.setTextColor(Color.WHITE)
+                  title.gravity = Gravity.CENTER
+                  title.setPadding(dp(16), dp(14), dp(16), dp(14))
+                  root.addView(title)
+
+                  val scroll = ScrollView(this)
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+
+                  col.addView(header("Ajustes básicos"))
+                  col.addView(switchRow("Mostrar punto de contacto", "touchDots", false))
+                  col.addView(sliderRow("Transparencia del logo de GG", 10, 100, prefs().getInt("logoAlpha", 70)) { v ->
+                      prefs().edit().putInt("logoAlpha", v).apply()
+                      bubble.alpha = v / 100f
+                  })
+
+                  col.addView(header("Configuración del mouse"))
+                  col.addView(sliderRow("Sensibilidad del puntero del mouse", 0, 10, prefs().getInt("sens", 5)) { v ->
+                      prefs().edit().putInt("sens", v).apply()
+                      schedulePointer()
+                  })
+                  col.addView(sliderRow("Tamaño del puntero del mouse", 0, 4, prefs().getInt("ptrSize", 0)) { v ->
+                      prefs().edit().putInt("ptrSize", v).apply()
+                      schedulePointer()
+                  })
+                  col.addView(
+                      segRow(
+                          "Color del puntero",
+                          arrayOf("Negro", "Verde", "Amarillo", "Rosa", "Azul"),
+                          prefs().getInt("ptrStyle", 0)
+                      ) { k ->
+                          prefs().edit().putInt("ptrStyle", k).apply()
+                          schedulePointer()
+                      }
+                  )
+
+                  col.addView(header("Pantalla"))
+                  val hzVals = intArrayOf(0, 60, 90, 120, 144)
+                  val curHz = prefs().getInt("hz", 0)
+                  var curIdx = 0
+                  for (k in hzVals.indices) {
+                      if (hzVals[k] == curHz) curIdx = k
+                  }
+                  col.addView(
+                      segRow("Tasa de refresco", arrayOf("Auto", "60", "90", "120", "144"), curIdx) { k ->
+                          prefs().edit().putInt("hz", hzVals[k]).apply()
+                          if (hzVals[k] == 0) {
+                              if (hzApplied) restoreHz()
+                          } else {
+                              applyHz(true)
+                          }
+                      }
+                  )
+
+                  val note = TextView(this)
+                  note.text = "Sensibilidad, tamaño, color y tasa de refresco usan Shizuku. Tamaño y color necesitan Android 15 o superior. La pantalla y el juego deben soportar la frecuencia elegida."
+                  note.textSize = 12f
+                  note.setTextColor(Color.parseColor("#E3E6FF"))
+                  note.setPadding(dp(16), dp(10), dp(16), dp(10))
+                  col.addView(note)
+
+                  scroll.addView(col)
+                  root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  val bottom = LinearLayout(this)
+                  bottom.orientation = LinearLayout.HORIZONTAL
+                  bottom.gravity = Gravity.END
+                  bottom.setPadding(dp(16), dp(8), dp(16), dp(12))
+                  val close = TextView(this)
+                  close.text = "Cerrar"
+                  close.textSize = 16f
+                  close.setTextColor(Color.parseColor("#5662FF"))
+                  close.gravity = Gravity.CENTER
+                  close.background = rounded("#FFFFFF", 10)
+                  close.setPadding(dp(30), dp(10), dp(30), dp(10))
+                  close.setOnClickListener { hideSettings() }
+                  bottom.addView(close)
+                  root.addView(bottom)
+
+                  val p = WindowManager.LayoutParams(
+                      panelW,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  p.gravity = Gravity.TOP or Gravity.END
+                  wm.addView(root, p)
+                  settingsPanel = root
+              }
+
+              // ---------- Mapear teclado ----------
 
               private fun closeMapLayer() {
                   MapperState.pendingKey = null
                   val l = mapLayer
                   if (l != null) {
-                      wm.removeView(l)
+                      try {
+                          wm.removeView(l)
+                      } catch (e: Exception) {
+                      }
                       mapLayer = null
                   }
               }
@@ -962,10 +1511,12 @@ jobs:
               }
 
               override fun onDestroy() {
-                  hideMenu()
+                  handler.removeCallbacks(pointerRunnable)
+                  hidePanels()
                   closeMapLayer()
                   hideStats()
                   detachBubble()
+                  if (hzApplied) restoreHz()
                   MapperState.floating = null
                   super.onDestroy()
               }
@@ -978,6 +1529,7 @@ jobs:
           import android.app.Activity
           import android.content.Context
           import android.content.Intent
+          import android.content.SharedPreferences
           import android.content.pm.PackageManager
           import android.graphics.Color
           import android.graphics.Typeface
@@ -985,12 +1537,20 @@ jobs:
           import android.graphics.drawable.GradientDrawable
           import android.hardware.input.InputManager
           import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
           import android.provider.Settings
+          import android.text.InputType
+          import android.text.TextUtils
+          import android.text.method.HideReturnsTransformationMethod
+          import android.text.method.PasswordTransformationMethod
           import android.view.Gravity
           import android.view.InputDevice
           import android.view.View
           import android.view.ViewGroup
           import android.widget.*
+          import java.security.MessageDigest
+          import java.util.UUID
 
           data class AppItem(val pkg: String, val label: String, val icon: Drawable?)
 
@@ -1027,12 +1587,70 @@ jobs:
               }
           }
 
+          // Tarjetas con casilla, como en el selector de juegos
+          class PickAdapter(
+              private val act: Activity,
+              private val items: MutableList<AppItem>,
+              private val picked: MutableSet<String>
+          ) : BaseAdapter() {
+              override fun getCount() = items.size
+              override fun getItem(position: Int) = items[position]
+              override fun getItemId(position: Int) = position.toLong()
+
+              private fun dp(n: Int) = (n * act.resources.displayMetrics.density).toInt()
+
+              override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                  val item = items[position]
+                  val card = FrameLayout(act)
+                  val g = GradientDrawable()
+                  g.setColor(Color.parseColor("#4F55B8"))
+                  g.cornerRadius = dp(6).toFloat()
+                  card.background = g
+                  card.layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(124))
+
+                  val icon = ImageView(act)
+                  icon.setImageDrawable(item.icon)
+                  val ilp = FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER_HORIZONTAL or Gravity.TOP)
+                  ilp.topMargin = dp(18)
+                  card.addView(icon, ilp)
+
+                  val label = TextView(act)
+                  label.text = item.label
+                  label.textSize = 12f
+                  label.maxLines = 1
+                  label.gravity = Gravity.CENTER
+                  label.ellipsize = TextUtils.TruncateAt.END
+                  label.setTextColor(Color.WHITE)
+                  label.setPadding(dp(4), 0, dp(4), dp(8))
+                  card.addView(
+                      label,
+                      FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                  )
+
+                  val on = picked.contains(item.pkg)
+                  val box = TextView(act)
+                  box.gravity = Gravity.CENTER
+                  box.textSize = 14f
+                  box.setTypeface(null, Typeface.BOLD)
+                  val bg = GradientDrawable()
+                  bg.setColor(Color.parseColor(if (on) "#8B2E0F" else "#C48A73"))
+                  box.background = bg
+                  box.text = if (on) "✓" else ""
+                  box.setTextColor(Color.parseColor("#3DDC84"))
+                  card.addView(box, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.START))
+                  return card
+              }
+          }
+
           class MainActivity : Activity() {
               private val items = mutableListOf<AppItem>()
               private val pickItems = mutableListOf<AppItem>()
+              private val picked = mutableSetOf<String>()
               private val pages = ArrayList<View>()
               private val tabs = ArrayList<TextView>()
               private var selectedPkg: String? = null
+              private var currentPage = 0
+              private val handler = Handler(Looper.getMainLooper())
 
               private lateinit var cardsRow: LinearLayout
               private lateinit var bannerPerm: TextView
@@ -1040,10 +1658,17 @@ jobs:
               private lateinit var pillMouse: TextView
               private lateinit var pillKeyboard: TextView
               private lateinit var addLock: LinearLayout
-              private lateinit var addList: ListView
-              private lateinit var pickAdapter: AppAdapter
+              private lateinit var addBody: LinearLayout
+              private lateinit var grid: GridView
+              private lateinit var pickAdapter: PickAdapter
               private lateinit var shizukuStatus: TextView
               private lateinit var accessStatus: TextView
+              private lateinit var adbStatus: TextView
+              private lateinit var loginCard: LinearLayout
+              private lateinit var loggedCard: LinearLayout
+              private lateinit var loggedText: TextView
+              private lateinit var emailEdit: EditText
+              private lateinit var passEdit: EditText
 
               private val devListener = object : InputManager.InputDeviceListener {
                   override fun onInputDeviceAdded(deviceId: Int) {
@@ -1060,6 +1685,12 @@ jobs:
               }
 
               private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+              private fun prefs(): SharedPreferences = getSharedPreferences("ajustes", MODE_PRIVATE)
+
+              private fun compat(): Boolean = prefs().getBoolean("compat", false)
+
+              private fun canAdd(): Boolean = compat() || ShizukuHelper.granted()
 
               private fun bg(color: String, radius: Int): GradientDrawable {
                   val g = GradientDrawable()
@@ -1114,6 +1745,15 @@ jobs:
                   return v
               }
 
+              private fun pageTitle(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 26f
+                  t.setTypeface(null, Typeface.BOLD_ITALIC)
+                  t.setTextColor(Color.BLACK)
+                  return t
+              }
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
                   val root = LinearLayout(this)
@@ -1123,18 +1763,21 @@ jobs:
                   val content = FrameLayout(this)
                   pages.add(buildHome())
                   pages.add(buildAdd())
+                  pages.add(buildAccount())
                   pages.add(buildSettings())
-                  for (p in pages) content.addView(p, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                  for (p in pages) {
+                      content.addView(p, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                  }
                   root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
                   val nav = LinearLayout(this)
                   nav.orientation = LinearLayout.HORIZONTAL
                   nav.setBackgroundColor(Color.parseColor("#444AAA"))
-                  val names = arrayOf("Iniciar juego", "Agregar", "Ajustes")
+                  val names = arrayOf("Iniciar juego", "Agregar", "Cuenta", "Ajustes")
                   for (i in names.indices) {
                       val t = TextView(this)
                       t.text = names[i]
-                      t.textSize = 18f
+                      t.textSize = 17f
                       t.gravity = Gravity.CENTER
                       t.setTextColor(Color.WHITE)
                       t.setOnClickListener { select(i) }
@@ -1146,6 +1789,8 @@ jobs:
                   select(0)
               }
 
+              // ---------- Inicio ----------
+
               private fun buildHome(): View {
                   val page = LinearLayout(this)
                   page.orientation = LinearLayout.VERTICAL
@@ -1155,22 +1800,16 @@ jobs:
                   top.orientation = LinearLayout.HORIZONTAL
                   top.gravity = Gravity.CENTER_VERTICAL
 
-                  val left = LinearLayout(this)
-                  left.orientation = LinearLayout.VERTICAL
-                  val title = TextView(this)
-                  title.text = "Juegos"
+                  val title = pageTitle("Juegos")
                   title.textSize = 28f
-                  title.setTypeface(null, Typeface.BOLD_ITALIC)
-                  title.setTextColor(Color.BLACK)
-                  left.addView(title)
-                  top.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  top.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
                   val banners = LinearLayout(this)
                   banners.orientation = LinearLayout.VERTICAL
                   bannerPerm = makeBanner("Permiso requerido: activa la accesibilidad") {
                       startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                   }
-                  bannerShizuku = makeBanner("Shizuku no activado. Es obligatorio para agregar juegos") { select(2) }
+                  bannerShizuku = makeBanner("Shizuku no activado. Es obligatorio para agregar juegos") { select(3) }
                   banners.addView(bannerPerm)
                   banners.addView(space(1, 6))
                   banners.addView(bannerShizuku)
@@ -1204,17 +1843,19 @@ jobs:
                   return page
               }
 
+              // ---------- Agregar juego (selector con casillas) ----------
+
               private fun buildAdd(): View {
                   val page = LinearLayout(this)
                   page.orientation = LinearLayout.VERTICAL
                   page.setPadding(dp(16), dp(8), dp(16), dp(8))
 
-                  val title = TextView(this)
-                  title.text = "Agregar juego"
-                  title.textSize = 24f
-                  title.setTypeface(null, Typeface.BOLD_ITALIC)
-                  title.setTextColor(Color.BLACK)
-                  page.addView(title)
+                  page.addView(pageTitle("Agregar juego"))
+                  val sub = TextView(this)
+                  sub.text = "Haz clic en el juego que deseas añadir y luego haz clic en Aplicar para confirmar"
+                  sub.textSize = 14f
+                  sub.setTextColor(Color.parseColor("#1B1D4D"))
+                  page.addView(sub)
 
                   addLock = LinearLayout(this)
                   addLock.orientation = LinearLayout.VERTICAL
@@ -1226,29 +1867,300 @@ jobs:
                   msg.setTextColor(Color.parseColor("#1B1D4D"))
                   addLock.addView(msg)
                   addLock.addView(space(1, 12))
-                  addLock.addView(styledButton("Ir a Ajustes", "#4548AA") { select(2) })
+                  addLock.addView(styledButton("Ir a Ajustes", "#4548AA") { select(3) })
                   page.addView(addLock, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-                  addList = ListView(this)
-                  pickAdapter = AppAdapter(this, pickItems)
-                  addList.adapter = pickAdapter
-                  addList.setOnItemClickListener { _, _, pos, _ ->
-                      if (!ShizukuHelper.granted()) {
-                          toast("Activa Shizuku en Ajustes para agregar juegos")
-                          select(2)
-                          return@setOnItemClickListener
-                      }
-                      val item = pickItems[pos]
-                      val s = loadSaved(this)
-                      s.add(item.pkg)
-                      saveSaved(this, s)
-                      selectedPkg = item.pkg
-                      getSharedPreferences("biblioteca", MODE_PRIVATE).edit().putString("selected", item.pkg).apply()
-                      toast(item.label + " agregada")
-                      select(0)
+                  addBody = LinearLayout(this)
+                  addBody.orientation = LinearLayout.VERTICAL
+                  grid = GridView(this)
+                  grid.numColumns = GridView.AUTO_FIT
+                  grid.columnWidth = dp(120)
+                  grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
+                  grid.horizontalSpacing = dp(10)
+                  grid.verticalSpacing = dp(10)
+                  pickAdapter = PickAdapter(this, pickItems, picked)
+                  grid.adapter = pickAdapter
+                  grid.setOnItemClickListener { _, _, pos, _ ->
+                      val pkg = pickItems[pos].pkg
+                      if (!picked.remove(pkg)) picked.add(pkg)
+                      pickAdapter.notifyDataSetChanged()
                   }
-                  page.addView(addList, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                  val gridLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                  gridLp.topMargin = dp(8)
+                  addBody.addView(grid, gridLp)
+
+                  val btns = LinearLayout(this)
+                  btns.orientation = LinearLayout.HORIZONTAL
+                  btns.gravity = Gravity.CENTER
+                  btns.setPadding(0, dp(8), 0, 0)
+                  val back = styledButton("Atrás", "#7A7A7A") { select(0) }
+                  val applyBtn = styledButton("Aplicar", "#4548AA") { applyPicked() }
+                  val bl = LinearLayout.LayoutParams(dp(200), dp(46))
+                  bl.rightMargin = dp(24)
+                  btns.addView(back, bl)
+                  btns.addView(applyBtn, LinearLayout.LayoutParams(dp(200), dp(46)))
+                  addBody.addView(btns)
+                  page.addView(addBody, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
                   return page
+              }
+
+              private fun applyPicked() {
+                  if (!canAdd()) {
+                      toast("Activa Shizuku en Ajustes para agregar juegos")
+                      select(3)
+                      return
+                  }
+                  saveSaved(this, HashSet<String>(picked))
+                  toast("Juegos actualizados")
+                  select(0)
+              }
+
+              // ---------- Cuenta (local) ----------
+
+              private fun acct(): SharedPreferences = getSharedPreferences("cuenta", MODE_PRIVATE)
+
+              private fun styledEdit(hint: String): EditText {
+                  val e = EditText(this)
+                  e.hint = hint
+                  e.setHintTextColor(Color.parseColor("#C5C9FF"))
+                  e.setTextColor(Color.WHITE)
+                  e.textSize = 15f
+                  e.setSingleLine(true)
+                  e.background = bg("#7A80F5", 4)
+                  e.setPadding(dp(12), dp(10), dp(12), dp(10))
+                  return e
+              }
+
+              private fun smallLabel(text: String): TextView {
+                  val t = TextView(this)
+                  t.text = text
+                  t.textSize = 16f
+                  t.setTextColor(Color.WHITE)
+                  return t
+              }
+
+              private fun buildAccount(): View {
+                  val scroll = ScrollView(this)
+                  scroll.isFillViewport = true
+                  val page = LinearLayout(this)
+                  page.orientation = LinearLayout.VERTICAL
+                  page.gravity = Gravity.CENTER_HORIZONTAL
+                  page.setPadding(dp(16), dp(12), dp(16), dp(12))
+                  scroll.addView(page)
+
+                  loginCard = LinearLayout(this)
+                  loginCard.orientation = LinearLayout.VERTICAL
+                  loginCard.setPadding(dp(24), dp(16), dp(24), dp(16))
+                  loginCard.background = bg("#444AAA", 14)
+
+                  val title = TextView(this)
+                  title.text = "Iniciar sesión por correo electrónico"
+                  title.textSize = 20f
+                  title.setTypeface(null, Typeface.BOLD)
+                  title.setTextColor(Color.WHITE)
+                  title.gravity = Gravity.CENTER
+                  loginCard.addView(title)
+                  loginCard.addView(space(1, 10))
+                  loginCard.addView(smallLabel("Correo electrónico:"))
+                  emailEdit = styledEdit("Por favor, introduce tu correo electrónico")
+                  emailEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                  loginCard.addView(emailEdit)
+                  loginCard.addView(space(1, 10))
+
+                  val passHead = LinearLayout(this)
+                  passHead.orientation = LinearLayout.HORIZONTAL
+                  passHead.addView(smallLabel("Contraseña:"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val forgot = TextView(this)
+                  forgot.text = "¿Olvidaste tu contraseña?"
+                  forgot.textSize = 13f
+                  forgot.setTextColor(Color.WHITE)
+                  forgot.setOnClickListener { toast("La cuenta es local: no hay recuperación por correo") }
+                  passHead.addView(forgot)
+                  loginCard.addView(passHead)
+
+                  val passRow = LinearLayout(this)
+                  passRow.orientation = LinearLayout.HORIZONTAL
+                  passRow.gravity = Gravity.CENTER_VERTICAL
+                  passEdit = styledEdit("Por favor, introduce tu contraseña")
+                  passEdit.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                  passRow.addView(passEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                  val eye = TextView(this)
+                  eye.text = "👁"
+                  eye.textSize = 20f
+                  eye.setPadding(dp(10), 0, dp(4), 0)
+                  var shown = false
+                  eye.setOnClickListener {
+                      shown = !shown
+                      passEdit.transformationMethod = if (shown) {
+                          HideReturnsTransformationMethod.getInstance()
+                      } else {
+                          PasswordTransformationMethod.getInstance()
+                      }
+                      passEdit.setSelection(passEdit.text.length)
+                  }
+                  passRow.addView(eye)
+                  loginCard.addView(passRow)
+                  loginCard.addView(space(1, 14))
+
+                  val btns = LinearLayout(this)
+                  btns.orientation = LinearLayout.HORIZONTAL
+                  val reg = styledButton("Registrarse", "#C48A4E") { doRegister() }
+                  val log = styledButton("Iniciar sesión", "#D96C0A") { doLogin() }
+                  val l1 = LinearLayout.LayoutParams(0, dp(46), 1f)
+                  l1.rightMargin = dp(16)
+                  btns.addView(reg, l1)
+                  btns.addView(log, LinearLayout.LayoutParams(0, dp(46), 1f))
+                  loginCard.addView(btns)
+
+                  val note = TextView(this)
+                  note.text = "Cuenta local: se guarda solo en este teléfono."
+                  note.textSize = 12f
+                  note.gravity = Gravity.CENTER
+                  note.setTextColor(Color.parseColor("#C5C9FF"))
+                  note.setPadding(0, dp(10), 0, 0)
+                  loginCard.addView(note)
+                  page.addView(loginCard, LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                  loggedCard = LinearLayout(this)
+                  loggedCard.orientation = LinearLayout.VERTICAL
+                  loggedCard.gravity = Gravity.CENTER_HORIZONTAL
+                  loggedCard.setPadding(dp(24), dp(20), dp(24), dp(20))
+                  loggedCard.background = bg("#444AAA", 14)
+                  loggedText = TextView(this)
+                  loggedText.textSize = 18f
+                  loggedText.setTextColor(Color.WHITE)
+                  loggedText.gravity = Gravity.CENTER
+                  loggedCard.addView(loggedText)
+                  loggedCard.addView(space(1, 12))
+                  loggedCard.addView(styledButton("Cerrar sesión", "#D96C0A") {
+                      acct().edit().putBoolean("logged", false).apply()
+                      refreshAccount()
+                  })
+                  page.addView(loggedCard, LinearLayout.LayoutParams(dp(460), ViewGroup.LayoutParams.WRAP_CONTENT))
+                  return scroll
+              }
+
+              private fun hashPw(pw: String, salt: String): String {
+                  val md = MessageDigest.getInstance("SHA-256")
+                  val b = md.digest((salt + pw).toByteArray(Charsets.UTF_8))
+                  return b.joinToString("") { "%02x".format(it) }
+              }
+
+              private fun doRegister() {
+                  val email = emailEdit.text.toString().trim()
+                  val pw = passEdit.text.toString()
+                  if (!email.contains("@") || !email.contains(".")) {
+                      toast("Escribe un correo válido")
+                      return
+                  }
+                  if (pw.length < 6) {
+                      toast("La contraseña debe tener al menos 6 caracteres")
+                      return
+                  }
+                  val a = acct()
+                  if (a.contains("email")) {
+                      toast("Ya hay una cuenta en este teléfono. Toca Iniciar sesión.")
+                      return
+                  }
+                  val salt = UUID.randomUUID().toString()
+                  a.edit()
+                      .putString("email", email)
+                      .putString("salt", salt)
+                      .putString("hash", hashPw(pw, salt))
+                      .putBoolean("logged", true)
+                      .apply()
+                  passEdit.setText("")
+                  toast("Cuenta creada")
+                  refreshAccount()
+              }
+
+              private fun doLogin() {
+                  val email = emailEdit.text.toString().trim()
+                  val pw = passEdit.text.toString()
+                  val a = acct()
+                  val saved = a.getString("email", null)
+                  if (saved == null) {
+                      toast("Primero toca Registrarse para crear tu cuenta")
+                      return
+                  }
+                  val salt = a.getString("salt", "") ?: ""
+                  if (saved == email && a.getString("hash", "") == hashPw(pw, salt)) {
+                      a.edit().putBoolean("logged", true).apply()
+                      passEdit.setText("")
+                      toast("Sesión iniciada")
+                      refreshAccount()
+                  } else {
+                      toast("Correo o contraseña incorrectos")
+                  }
+              }
+
+              private fun refreshAccount() {
+                  val logged = acct().getBoolean("logged", false)
+                  loginCard.visibility = if (logged) View.GONE else View.VISIBLE
+                  loggedCard.visibility = if (logged) View.VISIBLE else View.GONE
+                  loggedText.text = "Sesión iniciada\n" + (acct().getString("email", "") ?: "")
+              }
+
+              // ---------- Ajustes ----------
+
+              private fun settingsCard(title: String, desc: String): LinearLayout {
+                  val c = LinearLayout(this)
+                  c.orientation = LinearLayout.VERTICAL
+                  c.setPadding(dp(16), dp(12), dp(16), dp(12))
+                  c.background = bg("#C7C8E4", 12)
+                  val t = TextView(this)
+                  t.text = title
+                  t.textSize = 18f
+                  t.setTypeface(null, Typeface.BOLD)
+                  t.setTextColor(Color.BLACK)
+                  c.addView(t)
+                  if (desc.isNotEmpty()) {
+                      val d = TextView(this)
+                      d.text = desc
+                      d.textSize = 13f
+                      d.setTextColor(Color.parseColor("#1B1D4D"))
+                      c.addView(d)
+                  }
+                  val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                  lp.bottomMargin = dp(12)
+                  c.layoutParams = lp
+                  return c
+              }
+
+              private fun statusText(): TextView {
+                  val t = TextView(this)
+                  t.textSize = 14f
+                  t.setTextColor(Color.parseColor("#1B1D4D"))
+                  return t
+              }
+
+              private fun segmented(options: Array<String>, cur: Int, onPick: (Int) -> Unit): LinearLayout {
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.HORIZONTAL
+                  box.background = bg("#8C96F5", 8)
+                  val views = ArrayList<TextView>()
+                  fun paint(sel: Int) {
+                      for (k in views.indices) {
+                          val isOn = k == sel
+                          views[k].setTextColor(Color.parseColor(if (isOn) "#3A44C8" else "#E8EAFF"))
+                          views[k].background = if (isOn) bg("#FFFFFF", 8) else null
+                      }
+                  }
+                  for (k in options.indices) {
+                      val t = TextView(this)
+                      t.text = options[k]
+                      t.textSize = 14f
+                      t.gravity = Gravity.CENTER
+                      t.setPadding(dp(16), dp(8), dp(16), dp(8))
+                      t.setOnClickListener {
+                          paint(k)
+                          onPick(k)
+                      }
+                      views.add(t)
+                      box.addView(t)
+                  }
+                  paint(cur)
+                  return box
               }
 
               private fun buildSettings(): View {
@@ -1258,69 +2170,133 @@ jobs:
                   page.setPadding(dp(16), dp(8), dp(16), dp(8))
                   scroll.addView(page)
 
-                  val title = TextView(this)
-                  title.text = "Ajustes"
-                  title.textSize = 24f
-                  title.setTypeface(null, Typeface.BOLD_ITALIC)
-                  title.setTextColor(Color.BLACK)
-                  page.addView(title)
+                  page.addView(pageTitle("Ajustes"))
                   page.addView(space(1, 8))
 
-                  val card1 = LinearLayout(this)
-                  card1.orientation = LinearLayout.VERTICAL
-                  card1.setPadding(dp(16), dp(12), dp(16), dp(12))
-                  card1.background = bg("#C7C8E4", 12)
-                  val t1 = TextView(this)
-                  t1.text = "Shizuku"
-                  t1.textSize = 18f
-                  t1.setTypeface(null, Typeface.BOLD)
-                  t1.setTextColor(Color.BLACK)
-                  card1.addView(t1)
-                  shizukuStatus = TextView(this)
-                  shizukuStatus.textSize = 14f
-                  shizukuStatus.setTextColor(Color.parseColor("#1B1D4D"))
-                  card1.addView(shizukuStatus)
-                  val d1 = TextView(this)
-                  d1.text = "Necesario para poder agregar juegos."
-                  d1.textSize = 13f
-                  d1.setTextColor(Color.parseColor("#1B1D4D"))
-                  card1.addView(d1)
-                  card1.addView(space(1, 8))
-                  card1.addView(styledButton("Activar Shizuku", "#4548AA") { askShizuku() })
-                  page.addView(card1)
-                  page.addView(space(1, 12))
+                  // Shizuku
+                  val c1 = settingsCard("Shizuku", "Necesario para poder agregar juegos y para las funciones avanzadas.")
+                  shizukuStatus = statusText()
+                  c1.addView(shizukuStatus)
+                  c1.addView(space(1, 8))
+                  c1.addView(styledButton("Activar Shizuku", "#4548AA") { askShizuku() })
+                  page.addView(c1)
 
-                  val card2 = LinearLayout(this)
-                  card2.orientation = LinearLayout.VERTICAL
-                  card2.setPadding(dp(16), dp(12), dp(16), dp(12))
-                  card2.background = bg("#C7C8E4", 12)
-                  val t2 = TextView(this)
-                  t2.text = "Accesibilidad"
-                  t2.textSize = 18f
-                  t2.setTypeface(null, Typeface.BOLD)
-                  t2.setTextColor(Color.BLACK)
-                  card2.addView(t2)
-                  accessStatus = TextView(this)
-                  accessStatus.textSize = 14f
-                  accessStatus.setTextColor(Color.parseColor("#1B1D4D"))
-                  card2.addView(accessStatus)
-                  val d2 = TextView(this)
-                  d2.text = "Necesaria para el botón flotante y para convertir teclas en toques. Si actualizas la app, apágala y vuelve a encenderla."
-                  d2.textSize = 13f
-                  d2.setTextColor(Color.parseColor("#1B1D4D"))
-                  card2.addView(d2)
-                  card2.addView(space(1, 8))
-                  card2.addView(styledButton("Abrir accesibilidad", "#4548AA") {
+                  // Depuracion inalambrica
+                  val c2 = settingsCard(
+                      "Depuración inalámbrica",
+                      "Shizuku la necesita para iniciar en Android 11 o superior sin root."
+                  )
+                  adbStatus = statusText()
+                  c2.addView(adbStatus)
+                  c2.addView(space(1, 8))
+                  c2.addView(styledButton("Abrir opciones de desarrollador", "#4548AA") { openDevOptions() })
+                  c2.addView(space(1, 6))
+                  c2.addView(styledButton("Activar con Shizuku", "#6B73F0") { enableAdbWifi() })
+                  page.addView(c2)
+
+                  // Compatibilidad
+                  val c3 = settingsCard(
+                      "Dispositivo no compatible",
+                      "Si tu teléfono no puede usar Shizuku, activa este modo para agregar y jugar sin él. Se desactivan la frecuencia forzada y los ajustes de mouse."
+                  )
+                  val sw = Switch(this)
+                  sw.text = "Modo sin Shizuku"
+                  sw.isChecked = compat()
+                  sw.setOnCheckedChangeListener { _, checked ->
+                      prefs().edit().putBoolean("compat", checked).apply()
+                      refreshAll()
+                  }
+                  c3.addView(sw)
+                  page.addView(c3)
+
+                  // Frecuencia de pantalla
+                  val c4 = settingsCard(
+                      "Desbloquear tasa de refresco",
+                      "Fuerza la frecuencia de la pantalla mientras juegas y la restaura al salir. Requiere Shizuku y que tu pantalla y el juego la soporten."
+                  )
+                  val hzVals = intArrayOf(0, 60, 90, 120, 144)
+                  val curHz = prefs().getInt("hz", 0)
+                  var idx = 0
+                  for (k in hzVals.indices) {
+                      if (hzVals[k] == curHz) idx = k
+                  }
+                  c4.addView(space(1, 6))
+                  c4.addView(segmented(arrayOf("Auto", "60 Hz", "90 Hz", "120 Hz", "144 Hz"), idx) { k ->
+                      prefs().edit().putInt("hz", hzVals[k]).apply()
+                      if (k > 0 && !ShizukuHelper.granted() && !compat()) {
+                          toast("Activa Shizuku para que se aplique")
+                      }
+                  })
+                  page.addView(c4)
+
+                  // Accesibilidad
+                  val c5 = settingsCard(
+                      "Accesibilidad",
+                      "Necesaria para el botón flotante y para convertir teclas en toques. Si actualizas la app, apágala y vuelve a encenderla."
+                  )
+                  accessStatus = statusText()
+                  c5.addView(accessStatus)
+                  c5.addView(space(1, 8))
+                  c5.addView(styledButton("Abrir accesibilidad", "#4548AA") {
                       startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                   })
-                  page.addView(card2)
+                  page.addView(c5)
+
+                  // Acerca de
+                  val c6 = settingsCard("Dairo Mouse GG", "Versión 1.0 beta")
+                  page.addView(c6)
                   return scroll
               }
 
+              private fun openDevOptions() {
+                  try {
+                      startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                  } catch (e: Exception) {
+                      toast("Abre Ajustes > Acerca del teléfono y toca 7 veces el número de compilación")
+                  }
+              }
+
+              private fun enableAdbWifi() {
+                  if (!ShizukuHelper.granted()) {
+                      toast("Primero activa Shizuku, o usa el botón de opciones de desarrollador")
+                      return
+                  }
+                  Thread {
+                      ShizukuHelper.exec("settings put global adb_enabled 1")
+                      ShizukuHelper.exec("settings put global adb_wifi_enabled 1")
+                      runOnUiThread {
+                          toast("Solicitado. Revisa Opciones de desarrollador > Depuración inalámbrica")
+                          handler.postDelayed({ refreshSettings() }, 1500)
+                      }
+                  }.start()
+              }
+
+              private fun askShizuku() {
+                  if (!ShizukuHelper.available()) {
+                      toast("Abre Shizuku, inícialo (ADB o root) y vuelve a tocar este botón")
+                      val l = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                      if (l != null) startActivity(l)
+                      return
+                  }
+                  if (ShizukuHelper.granted()) {
+                      toast("Shizuku ya está activado")
+                      refreshAll()
+                      return
+                  }
+                  ShizukuHelper.request()
+              }
+
+              // ---------- Navegacion y estado ----------
+
               private fun select(i: Int) {
-                  if (i == 1 && !ShizukuHelper.granted()) {
+                  if (i == 1 && !canAdd()) {
                       toast("Activa Shizuku en Ajustes para poder agregar juegos")
                   }
+                  if (i == 1 && currentPage != 1) {
+                      picked.clear()
+                      picked.addAll(loadSaved(this))
+                  }
+                  currentPage = i
                   for (k in pages.indices) {
                       pages[k].visibility = if (k == i) View.VISIBLE else View.GONE
                       tabs[k].setBackgroundColor(Color.parseColor(if (k == i) "#5662FF" else "#444AAA"))
@@ -1353,6 +2329,7 @@ jobs:
                   refreshCards()
                   refreshAdd()
                   refreshSettings()
+                  refreshAccount()
               }
 
               private fun updateDevices() {
@@ -1373,7 +2350,7 @@ jobs:
 
               private fun refreshBanners() {
                   bannerPerm.visibility = if (MapperState.service == null) View.VISIBLE else View.GONE
-                  bannerShizuku.visibility = if (ShizukuHelper.granted()) View.GONE else View.VISIBLE
+                  bannerShizuku.visibility = if (canAdd()) View.GONE else View.VISIBLE
               }
 
               private fun refreshSettings() {
@@ -1383,12 +2360,18 @@ jobs:
                       else -> "Estado: no iniciado (abre Shizuku e inícialo con ADB o root)"
                   }
                   accessStatus.text = if (MapperState.service != null) "Estado: activada" else "Estado: desactivada"
+                  val adbOn = try {
+                      Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
+                  } catch (e: Exception) {
+                      false
+                  }
+                  adbStatus.text = if (adbOn) "Estado: activada" else "Estado: desactivada"
               }
 
               private fun refreshAdd() {
-                  val ok = ShizukuHelper.granted()
+                  val ok = canAdd()
                   addLock.visibility = if (ok) View.GONE else View.VISIBLE
-                  addList.visibility = if (ok) View.VISIBLE else View.GONE
+                  addBody.visibility = if (ok) View.VISIBLE else View.GONE
                   if (ok && pickItems.isEmpty()) {
                       val pm = packageManager
                       val query = Intent(Intent.ACTION_MAIN)
@@ -1398,8 +2381,8 @@ jobs:
                           .filter { it.pkg != packageName }
                           .sortedBy { it.label.lowercase() }
                       pickItems.addAll(list)
-                      pickAdapter.notifyDataSetChanged()
                   }
+                  pickAdapter.notifyDataSetChanged()
               }
 
               private fun refreshCards() {
@@ -1492,21 +2475,6 @@ jobs:
                   startService(Intent(this, FloatingService::class.java))
                   val launch = packageManager.getLaunchIntentForPackage(pkg)
                   if (launch != null) startActivity(launch) else toast("No se pudo abrir el juego")
-              }
-
-              private fun askShizuku() {
-                  if (!ShizukuHelper.available()) {
-                      toast("Abre Shizuku, inícialo (ADB o root) y vuelve a tocar este botón")
-                      val l = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                      if (l != null) startActivity(l)
-                      return
-                  }
-                  if (ShizukuHelper.granted()) {
-                      toast("Shizuku ya está activado")
-                      refreshAll()
-                      return
-                  }
-                  ShizukuHelper.request()
               }
           }
           EOF
