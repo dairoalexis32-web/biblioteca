@@ -150,6 +150,7 @@ jobs:
                           android:name="android.accessibilityservice"
                           android:resource="@xml/mapper_config" />
                   </service>
+                  <activity android:name=".PairingActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.DeviceDefault.Dialog" />
                   <service android:name=".PairingService" android:exported="false" />
                   <provider
                       android:name="rikka.shizuku.ShizukuProvider"
@@ -737,7 +738,7 @@ jobs:
                   val dens = resources.displayMetrics.density
                   val wf = w.toFloat()
                   val hf = h.toFloat()
-                  val cut = wf * 0.14f
+                  val cut = wf * 0.10f
                   shape.reset()
                   shape.moveTo(0f, 0f)
                   shape.lineTo(wf - cut, 0f)
@@ -1014,6 +1015,7 @@ jobs:
               private lateinit var bubble: RgbBubble
               private var bubbleAdded = false
               private var menu: View? = null
+              private var menuParams: WindowManager.LayoutParams? = null
               private var settingsPanel: View? = null
               private var mapLayer: FrameLayout? = null
               private var stats: TextView? = null
@@ -1409,14 +1411,14 @@ jobs:
                   col.orientation = LinearLayout.VERTICAL
                   col.gravity = Gravity.CENTER_HORIZONTAL
                   col.setPadding(dp(1), dp(1), dp(1), dp(1))
-                  col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(56), dp(56)))
+                  col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(52), dp(52)))
                   if (label.isNotEmpty()) {
                       val t = RgbText(this)
                       t.text = label
                       t.textSize = 12f
                       t.setTextColor(Color.WHITE)
                       t.gravity = Gravity.CENTER
-                      col.addView(t, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
+                      col.addView(t, LinearLayout.LayoutParams(dp(100), ViewGroup.LayoutParams.WRAP_CONTENT))
                   }
                   col.setOnClickListener { action() }
                   return col
@@ -1436,7 +1438,7 @@ jobs:
               private fun showMenu() {
                   hideSettings()
                   val screenW = resources.displayMetrics.widthPixels
-                  val panelW = Math.min(dp(230), (screenW * 0.36f).toInt())
+                  val panelW = Math.min(dp(200), (screenW * 0.34f).toInt())
 
                   val root = FrameLayout(this)
                   root.addView(RgbPanelBg(this), FrameLayout.LayoutParams(
@@ -1445,7 +1447,7 @@ jobs:
                   val scroll = ScrollView(this)
                   val col = LinearLayout(this)
                   col.orientation = LinearLayout.VERTICAL
-                  col.setPadding(0, dp(8), 0, dp(8))
+                  col.setPadding(dp(4), dp(8), dp(14), dp(8))
 
                   val title = RgbText(this)
                   title.text = "DAIRO MOUSE GG"
@@ -1454,6 +1456,7 @@ jobs:
                   title.setTypeface(null, Typeface.BOLD)
                   title.setPadding(0, dp(4), 0, dp(10))
                   col.addView(title)
+                  title.setOnTouchListener(panelDrag())
 
                   val top = LinearLayout(this)
                   top.orientation = LinearLayout.HORIZONTAL
@@ -1538,6 +1541,8 @@ jobs:
                       PixelFormat.TRANSLUCENT
                   )
                   p.gravity = Gravity.TOP or Gravity.START
+                  menuParams = p
+                  p.height = (resources.displayMetrics.heightPixels * 0.9f).toInt()
                   p.flags = p.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                   if (android.os.Build.VERSION.SDK_INT >= 28) {
                       p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -1877,6 +1882,29 @@ jobs:
                   val root = org.json.JSONObject()
                   root.put("mapa", obj)
                   return root.toString(2)
+              }
+
+              private fun panelDrag(): View.OnTouchListener {
+                  return object : View.OnTouchListener {
+                      var sy = 0
+                      var ty = 0f
+                      override fun onTouch(v: View, e: MotionEvent): Boolean {
+                          val p = menuParams ?: return false
+                          val m = menu ?: return false
+                          when (e.action) {
+                              MotionEvent.ACTION_DOWN -> {
+                                  sy = p.y
+                                  ty = e.rawY
+                              }
+                              MotionEvent.ACTION_MOVE -> {
+                                  val maxY = resources.displayMetrics.heightPixels - p.height
+                                  p.y = Math.max(0, Math.min(maxY, sy + (e.rawY - ty).toInt()))
+                                  try { wm.updateViewLayout(m, p) } catch (ex: Exception) {}
+                              }
+                          }
+                          return true
+                      }
+                  }
               }
 
               private fun compartirMapa(asunto: String) {
@@ -2222,7 +2250,7 @@ jobs:
 
                   val nav = LinearLayout(this)
                   nav.orientation = LinearLayout.HORIZONTAL
-                  nav.setBackgroundColor(Color.parseColor("#444AAA"))
+                  nav.setBackgroundColor(Color.parseColor("#00000000"))
                   val names = arrayOf("Iniciar juego", "Agregar", "Cuenta", "Ajustes")
                   for (i in names.indices) {
                       val t = TextView(this)
@@ -2566,18 +2594,18 @@ jobs:
                   val c = LinearLayout(this)
                   c.orientation = LinearLayout.VERTICAL
                   c.setPadding(dp(16), dp(12), dp(16), dp(12))
-                  c.background = bg("#C7C8E4", 12)
+                  c.background = bg("#B3101436", 14)
                   val t = TextView(this)
                   t.text = title
                   t.textSize = 18f
                   t.setTypeface(null, Typeface.BOLD)
-                  t.setTextColor(Color.BLACK)
+                  t.setTextColor(Color.WHITE)
                   c.addView(t)
                   if (desc.isNotEmpty()) {
                       val d = TextView(this)
                       d.text = desc
                       d.textSize = 13f
-                      d.setTextColor(Color.parseColor("#1B1D4D"))
+                      d.setTextColor(Color.parseColor("#E0E6FF"))
                       c.addView(d)
                   }
                   val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -2917,7 +2945,7 @@ jobs:
                   currentPage = i
                   for (k in pages.indices) {
                       pages[k].visibility = if (k == i) View.VISIBLE else View.GONE
-                      tabs[k].background = RgbFrame(Color.parseColor(if (k == i) "#5662FF" else "#444AAA"), resources.displayMetrics.density)
+                      tabs[k].background = RgbFrame(Color.parseColor(if (k == i) "#B35662FF" else "#B3444AAA"), resources.displayMetrics.density)
                   }
                   refreshAll()
               }
@@ -3209,7 +3237,13 @@ jobs:
           import androidx.core.app.NotificationCompat
           import androidx.core.app.RemoteInput
 
-          // Servicio en primer plano: busca el emparejamiento ADB y pide el código en la notificación.
+          // Datos del teléfono encontrado (los usa la pantalla del código)
+          object PairState {
+              var host: String? = null
+              var port: Int = -1
+          }
+
+          // Servicio en primer plano: busca el emparejamiento ADB y muestra la notificación para el código.
           class PairingService : Service() {
               private val channelId = "pairing"
               private val notifId = 42
@@ -3249,6 +3283,10 @@ jobs:
                       .setContentText(text)
                       .setOngoing(true)
                       .setOnlyAlertOnce(true)
+            .setContentIntent(PendingIntent.getActivity(
+                this, 2, Intent(this, PairingActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ))
                   if (showInput) {
                       val remote = RemoteInput.Builder(replyKey).setLabel("Código de 6 dígitos").build()
                       val pi = PendingIntent.getService(
@@ -3284,7 +3322,9 @@ jobs:
                               override fun onServiceResolved(i: NsdServiceInfo) {
                                   host = i.host?.hostAddress
                                   port = i.port
-                                  notifyUser("Escribe el código de 6 dígitos que muestra tu teléfono", true)
+                        PairState.host = host
+                        PairState.port = port
+                                  notifyUser("Toca aquí y escribe el código de 6 dígitos", true)
                               }
                           })
                       }
@@ -4260,6 +4300,81 @@ jobs:
           cwe45GhhOJz2ivtxdmSJjvaKVQ6EjgcjrTRrBjlqwS4tXTaPepOQPsJ+4mkxPD7W9RSolQMQeB4j
           y//Z
           B64
+
+          cat > app/src/main/java/com/tunombre/biblioteca/PairingActivity.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Activity
+          import android.os.Bundle
+          import android.text.InputFilter
+          import android.text.InputType
+          import android.view.Gravity
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import android.widget.Toast
+
+          // Pantalla pequeña que se abre desde la notificación: solo pide el código de 6 números.
+          class PairingActivity : Activity() {
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.gravity = Gravity.CENTER
+                  col.setBackgroundColor(0xEE101436.toInt())
+                  col.setPadding(48, 48, 48, 48)
+
+                  val title = TextView(this)
+                  title.text = "Código de vinculación"
+                  title.textSize = 20f
+                  title.setTextColor(0xFFFFFFFF.toInt())
+                  title.gravity = Gravity.CENTER
+                  col.addView(title)
+
+                  val edit = EditText(this)
+                  edit.hint = "000000"
+                  edit.inputType = InputType.TYPE_CLASS_NUMBER
+                  edit.filters = arrayOf(InputFilter.LengthFilter(6))
+                  edit.setTextColor(0xFFFFFFFF.toInt())
+                  edit.setHintTextColor(0x99FFFFFF.toInt())
+                  edit.gravity = Gravity.CENTER
+                  edit.textSize = 28f
+                  col.addView(edit)
+
+                  val btn = Button(this)
+                  btn.text = "Vincular"
+                  btn.setOnClickListener {
+                      val code = edit.text.toString().trim()
+                      val h = PairState.host
+                      val port = PairState.port
+                      if (code.length != 6) {
+                          Toast.makeText(this, "Escribe los 6 dígitos", Toast.LENGTH_SHORT).show()
+                          return@setOnClickListener
+                      }
+                      if (h == null || port <= 0) {
+                          Toast.makeText(this, "Aún no encuentro el teléfono. Abre Vincular dispositivo", Toast.LENGTH_LONG).show()
+                          return@setOnClickListener
+                      }
+                      Thread {
+                          try {
+                              DaiAdbManager.get().pair(h, port, code)
+                              runOnUiThread {
+                                  Toast.makeText(this, "Vinculado", Toast.LENGTH_SHORT).show()
+                                  finish()
+                              }
+                          } catch (e: Exception) {
+                              runOnUiThread {
+                                  Toast.makeText(this, "Código incorrecto o no se pudo vincular", Toast.LENGTH_SHORT).show()
+                              }
+                          }
+                      }.start()
+                  }
+                  col.addView(btn)
+                  setContentView(col)
+              }
+          }
+          EOF
 
       - uses: actions/setup-java@v4
         with:
