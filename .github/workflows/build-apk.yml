@@ -86,9 +86,6 @@ jobs:
           dependencies {
               implementation("dev.rikka.shizuku:api:13.1.5")
               implementation("dev.rikka.shizuku:provider:13.1.5")
-          implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
-          implementation("com.github.MuntashirAkon:sun-security-android:1.1")
-          implementation("org.conscrypt:conscrypt-android:2.5.3")
           implementation("androidx.core:core-ktx:1.13.1")
           }
           EOF
@@ -150,7 +147,6 @@ jobs:
                           android:name="android.accessibilityservice"
                           android:resource="@xml/mapper_config" />
                   </service>
-                  <service android:name=".PairingService" android:exported="false" />
                   <provider
                       android:name="rikka.shizuku.ShizukuProvider"
                       android:authorities="${applicationId}.shizuku"
@@ -2480,12 +2476,7 @@ jobs:
 
               private fun startPairing() {
                   openDevOptions()
-                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
-                  }
-                  toast("Activa Depuración inalámbrica y escribe el código en la notificación")
-                  startForegroundService(Intent(this, PairingService::class.java))
+                  toast("Vinculación en pruebas: activa Depuración inalámbrica manualmente")
               }
 
               private fun enableAdbWifi() {
@@ -2742,224 +2733,6 @@ jobs:
                       finish()
                   }
                   setContentView(lv)
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/tunombre/biblioteca/AdbManager.kt << 'EOF'
-          package com.tunombre.biblioteca
-
-          import android.content.Context
-          import android.os.Build
-          import android.util.Base64
-          import io.github.muntashirakon.adb.AbsAdbConnectionManager
-          import sun.security.x509.*
-          import java.io.ByteArrayInputStream
-          import java.security.KeyFactory
-          import java.security.KeyPair
-          import java.security.KeyPairGenerator
-          import java.security.PrivateKey
-          import java.security.cert.Certificate
-          import java.security.cert.CertificateFactory
-          import java.security.spec.PKCS8EncodedKeySpec
-          import java.util.Date
-          import java.util.Random
-
-          // Llave ADB de la app: se genera una vez y se guarda en SharedPreferences.
-          class DaiAdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
-              private val priv: PrivateKey
-              private val cert: Certificate
-
-              init {
-                  setApi(Build.VERSION.SDK_INT)
-                  val prefs = ctx.getSharedPreferences("adbkeys", Context.MODE_PRIVATE)
-                  val savedKey = prefs.getString("priv", null)
-                  val savedCert = prefs.getString("cert", null)
-                  if (savedKey != null && savedCert != null) {
-                      priv = KeyFactory.getInstance("RSA")
-                          .generatePrivate(PKCS8EncodedKeySpec(Base64.decode(savedKey, Base64.DEFAULT)))
-                      cert = CertificateFactory.getInstance("X.509")
-                          .generateCertificate(ByteArrayInputStream(Base64.decode(savedCert, Base64.DEFAULT)))
-                  } else {
-                      val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-                      priv = kp.private
-                      cert = makeCert(kp)
-                      prefs.edit()
-                          .putString("priv", Base64.encodeToString(priv.encoded, Base64.DEFAULT))
-                          .putString("cert", Base64.encodeToString(cert.encoded, Base64.DEFAULT))
-                          .apply()
-                  }
-              }
-
-              override fun getPrivateKey(): PrivateKey = priv
-              override fun getCertificate(): Certificate = cert
-              override fun getDeviceName(): String = "DairoMouseGG"
-
-              private fun makeCert(kp: KeyPair): Certificate {
-                  val algo = "SHA512withRSA"
-                  val notBefore = Date()
-                  val notAfter = Date(System.currentTimeMillis() + 3650L * 86400000L)
-                  val x500 = X500Name("CN=DairoMouseGG")
-                  val ext = CertificateExtensions()
-                  ext.set("SubjectKeyIdentifier", SubjectKeyIdentifierExtension(KeyIdentifier(kp.public).identifier))
-                  ext.set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
-                  val info = X509CertInfo()
-                  info.set("version", CertificateVersion(2))
-                  info.set("serialNumber", CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE))
-                  info.set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(algo)))
-                  info.set("subject", CertificateSubjectName(x500))
-                  info.set("key", CertificateX509Key(kp.public))
-                  info.set("validity", CertificateValidity(notBefore, notAfter))
-                  info.set("issuer", CertificateIssuerName(x500))
-                  info.set("extensions", ext)
-                  val c = X509CertImpl(info)
-                  c.sign(kp.private, algo)
-                  return c
-              }
-
-              companion object {
-                  @Volatile private var inst: DaiAdbManager? = null
-                  fun get(ctx: Context): DaiAdbManager = inst ?: synchronized(this) {
-                      inst ?: DaiAdbManager(ctx.applicationContext).also { inst = it }
-                  }
-              }
-          }
-          EOF
-
-          cat > app/src/main/java/com/tunombre/biblioteca/PairingService.kt << 'EOF'
-          package com.tunombre.biblioteca
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.net.nsd.NsdManager
-          import android.net.nsd.NsdServiceInfo
-          import android.os.Build
-          import android.os.Handler
-          import android.os.IBinder
-          import android.os.Looper
-          import androidx.core.app.NotificationCompat
-          import androidx.core.app.RemoteInput
-
-          // Servicio en primer plano: busca el emparejamiento ADB y pide el código en la notificación.
-          class PairingService : Service() {
-              private val channelId = "pairing"
-              private val notifId = 42
-              private val replyKey = "pairing_code"
-              private val main = Handler(Looper.getMainLooper())
-              private var nsd: NsdManager? = null
-              private var listener: NsdManager.DiscoveryListener? = null
-              private var host: String? = null
-              private var port: Int = -1
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  // Respuesta escrita en la notificación
-                  val reply = RemoteInput.getResultsFromIntent(intent ?: Intent())
-                      ?.getCharSequence(replyKey)?.toString()
-                  if (reply != null) {
-                      pairWithCode(reply.trim())
-                      return START_STICKY
-                  }
-                  ensureChannel()
-                  startForeground(notifId, buildNotification("Busca 'Vincular dispositivo' en Depuración inalámbrica", false))
-                  startDiscovery()
-                  return START_STICKY
-              }
-
-              private fun ensureChannel() {
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      val ch = NotificationChannel(channelId, "Vinculación ADB", NotificationManager.IMPORTANCE_HIGH)
-                      getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
-                  }
-              }
-
-              private fun buildNotification(text: String, showInput: Boolean): Notification {
-                  val b = NotificationCompat.Builder(this, channelId)
-                      .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                      .setContentTitle("Vincular depuración inalámbrica")
-                      .setContentText(text)
-                      .setOngoing(true)
-                      .setOnlyAlertOnce(true)
-                  if (showInput) {
-                      val remote = RemoteInput.Builder(replyKey).setLabel("Código de 6 dígitos").build()
-                      val pi = PendingIntent.getService(
-                          this, 1, Intent(this, PairingService::class.java),
-                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                      )
-                      b.addAction(
-                          NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Escribir código", pi)
-                              .addRemoteInput(remote).build()
-                      )
-                  }
-                  return b.build()
-              }
-
-              private fun notifyUser(text: String, input: Boolean) {
-                  main.post {
-                      getSystemService(NotificationManager::class.java).notify(notifId, buildNotification(text, input))
-                  }
-              }
-
-              private fun startDiscovery() {
-                  val mgr = getSystemService(Context.NSD_SERVICE) as NsdManager
-                  nsd = mgr
-                  val l = object : NsdManager.DiscoveryListener {
-                      override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
-                      override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
-                      override fun onDiscoveryStarted(serviceType: String) {}
-                      override fun onDiscoveryStopped(serviceType: String) {}
-                      override fun onServiceLost(info: NsdServiceInfo) {}
-                      override fun onServiceFound(info: NsdServiceInfo) {
-                          mgr.resolveService(info, object : NsdManager.ResolveListener {
-                              override fun onResolveFailed(i: NsdServiceInfo, errorCode: Int) {}
-                              override fun onServiceResolved(i: NsdServiceInfo) {
-                                  host = i.host?.hostAddress
-                                  port = i.port
-                                  notifyUser("Escribe el código de 6 dígitos que muestra tu teléfono", true)
-                              }
-                          })
-                      }
-                  }
-                  listener = l
-                  mgr.discoverServices("_adb-tls-pairing._tcp.", NsdManager.PROTOCOL_DNS_SD, l)
-              }
-
-              private fun pairWithCode(code: String) {
-                  val h = host
-                  val p = port
-                  if (h == null || p <= 0) {
-                      notifyUser("Aún no encuentro el emparejamiento. Abre Vincular dispositivo en el teléfono", true)
-                      return
-                  }
-                  notifyUser("Vinculando...", false)
-                  Thread {
-                      try {
-                          DaiAdbManager.get(this).pair(h, p, code)
-                          notifyUser("Vinculado correctamente", false)
-                          main.postDelayed({ stopSelf() }, 3000)
-                      } catch (e: Exception) {
-                          notifyUser("No se pudo vincular. Revisa el código e inténtalo de nuevo", true)
-                      }
-                  }.start()
-              }
-
-              private fun stopDiscovery() {
-                  val l = listener
-                  if (l != null) {
-                      try { nsd?.stopServiceDiscovery(l) } catch (e: Exception) {}
-                  }
-                  listener = null
-              }
-
-              override fun onDestroy() {
-                  stopDiscovery()
-                  super.onDestroy()
               }
           }
           EOF
