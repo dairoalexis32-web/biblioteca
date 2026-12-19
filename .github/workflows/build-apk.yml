@@ -44,7 +44,7 @@ jobs:
           }
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories { google(); mavenCentral() }
+              repositories { google(); mavenCentral(); maven { url = uri("https://jitpack.io") } }
           }
           rootProject.name = "Biblioteca"
           include(":app")
@@ -86,6 +86,10 @@ jobs:
           dependencies {
               implementation("dev.rikka.shizuku:api:13.1.5")
               implementation("dev.rikka.shizuku:provider:13.1.5")
+          implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+          implementation("com.github.MuntashirAkon:sun-security-android:1.1")
+          implementation("org.conscrypt:conscrypt-android:2.5.3")
+          implementation("androidx.core:core-ktx:1.13.1")
           }
           EOF
 
@@ -93,6 +97,12 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
               <queries>
                   <intent>
@@ -140,6 +150,7 @@ jobs:
                           android:name="android.accessibilityservice"
                           android:resource="@xml/mapper_config" />
                   </service>
+                  <service android:name=".PairingService" android:exported="false" />
                   <provider
                       android:name="rikka.shizuku.ShizukuProvider"
                       android:authorities="${applicationId}.shizuku"
@@ -326,10 +337,32 @@ jobs:
                   val saved = getSharedPreferences("mapa", Context.MODE_PRIVATE)
                       .getString("k" + event.keyCode, null) ?: return false
                   if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                      val parts = saved.split(",")
-                      tap(parts[0].toFloat(), parts[1].toFloat())
+                      if (saved.startsWith("m")) {
+                          playMacro(saved)
+                      } else {
+                          val parts = saved.split(",")
+                          tap(parts[0].toFloat(), parts[1].toFloat())
+                      }
                   }
                   return true
+              }
+
+              private var macroRunning = false
+
+              // Formato: m + "x,y,retardoMs;x,y,retardoMs;..." (retardo = tiempo desde el toque anterior)
+              private fun playMacro(spec: String) {
+                  if (macroRunning) return
+                  macroRunning = true
+                  var t = 0L
+                  for (step in spec.substring(1).split(";")) {
+                      val p = step.split(",")
+                      if (p.size < 3) continue
+                      val x = p[0].toFloat()
+                      val y = p[1].toFloat()
+                      t += p[2].toLong()
+                      handler.postDelayed({ tap(x, y) }, t)
+                  }
+                  handler.postDelayed({ macroRunning = false }, t + 150L)
               }
 
               private fun tap(x: Float, y: Float) {
@@ -600,6 +633,8 @@ jobs:
           import android.graphics.Path
           import android.graphics.SweepGradient
           import android.graphics.Typeface
+          import android.graphics.DashPathEffect
+          import android.graphics.RectF
           import android.os.SystemClock
           import android.view.View
 
@@ -654,6 +689,106 @@ jobs:
                   val ty = cy - (txt.descent() + txt.ascent()) / 2f
                   canvas.drawText("GG", cx, ty, txt)
                   postInvalidateDelayed(60)
+              }
+          }
+
+          val RGB_COLORS = intArrayOf(
+              Color.parseColor("#FF2D55"), Color.parseColor("#FF9F0A"), Color.parseColor("#FFE60A"),
+              Color.parseColor("#30D158"), Color.parseColor("#0AE4FF"), Color.parseColor("#5E5CE6"),
+              Color.parseColor("#BF5AF2"), Color.parseColor("#FF2D55")
+          )
+
+          // Fondo RGB animado del panel: degradado que gira y arco punteado en el borde derecho
+          class RgbPanelBg(ctx: Context) : View(ctx) {
+              private val base = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val arc = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val mat = Matrix()
+              private val path = Path()
+              private val oval = RectF()
+
+              init {
+                  base.color = Color.parseColor("#E60B0E24")
+                  glow.style = Paint.Style.FILL
+                  glow.alpha = 110
+                  arc.style = Paint.Style.STROKE
+                  arc.strokeCap = Paint.Cap.ROUND
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  val s = SweepGradient(w / 2f, h / 2f, RGB_COLORS, null)
+                  glow.shader = s
+                  arc.shader = s
+                  val rr = w * 0.08f
+                  path.reset()
+                  path.addRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                      floatArrayOf(0f, 0f, rr, rr, rr, rr, 0f, 0f), Path.Direction.CW)
+                  arc.strokeWidth = w * 0.012f
+                  arc.pathEffect = DashPathEffect(floatArrayOf(w * 0.04f, w * 0.03f), 0f)
+                  val cx = w * 0.2f
+                  val cy = h / 2f
+                  val R = h * 0.75f
+                  oval.set(cx - R, cy - R, cx + R, cy + R)
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  canvas.drawPath(path, base)
+                  val ang = (SystemClock.uptimeMillis() % 5000L) / 5000f * 360f
+                  mat.setRotate(ang, width / 2f, height / 2f)
+                  glow.shader?.setLocalMatrix(mat)
+                  arc.shader?.setLocalMatrix(mat)
+                  canvas.drawPath(path, glow)
+                  canvas.drawArc(oval, -45f, 90f, false, arc)
+                  postInvalidateDelayed(50)
+              }
+          }
+
+          // Boton hexagonal con borde RGB giratorio
+          class HexButtonRgb(ctx: Context, private val symbol: String) : View(ctx) {
+              private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val path = Path()
+              private val mat = Matrix()
+
+              init {
+                  stroke.style = Paint.Style.STROKE
+                  fill.style = Paint.Style.FILL
+                  fill.color = Color.parseColor("#E81A1D4F")
+                  txt.color = Color.WHITE
+                  txt.textAlign = Paint.Align.CENTER
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  stroke.shader = SweepGradient(w / 2f, h / 2f, RGB_COLORS, null)
+                  stroke.strokeWidth = w * 0.06f
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  val cx = w / 2f
+                  val cy = h / 2f
+                  val r = Math.min(w, h) / 2f - stroke.strokeWidth
+                  val ang = (SystemClock.uptimeMillis() % 4000L) / 4000f * 360f
+                  mat.setRotate(ang, cx, cy)
+                  stroke.shader?.setLocalMatrix(mat)
+                  path.reset()
+                  for (i in 0 until 6) {
+                      val a = Math.toRadians((60 * i - 90).toDouble())
+                      val x = cx + (r * Math.cos(a)).toFloat()
+                      val y = cy + (r * Math.sin(a)).toFloat()
+                      if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                  }
+                  path.close()
+                  canvas.drawPath(path, fill)
+                  canvas.drawPath(path, stroke)
+                  txt.textSize = r * 0.9f
+                  val ty = cy - (txt.descent() + txt.ascent()) / 2f
+                  canvas.drawText(symbol, cx, ty, txt)
+                  postInvalidateDelayed(50)
               }
           }
 
@@ -1087,14 +1222,14 @@ jobs:
                   col.orientation = LinearLayout.VERTICAL
                   col.gravity = Gravity.CENTER_HORIZONTAL
                   col.setPadding(dp(4), dp(6), dp(4), dp(6))
-                  col.addView(HexButton(this, symbol), LinearLayout.LayoutParams(dp(56), dp(56)))
+                  col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(76), dp(76)))
                   if (label.isNotEmpty()) {
                       val t = TextView(this)
                       t.text = label
-                      t.textSize = 12f
+                      t.textSize = 14f
                       t.setTextColor(Color.WHITE)
                       t.gravity = Gravity.CENTER
-                      col.addView(t, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
+                      col.addView(t, LinearLayout.LayoutParams(dp(130), ViewGroup.LayoutParams.WRAP_CONTENT))
                   }
                   col.setOnClickListener { action() }
                   return col
@@ -1117,13 +1252,7 @@ jobs:
                   val panelW = Math.min(dp(330), (screenW * 0.5f).toInt())
 
                   val root = FrameLayout(this)
-                  val g = GradientDrawable(
-                      GradientDrawable.Orientation.LEFT_RIGHT,
-                      intArrayOf(Color.parseColor("#F0231F6B"), Color.parseColor("#E6120F3A"))
-                  )
-                  val rr = dp(36).toFloat()
-                  g.cornerRadii = floatArrayOf(0f, 0f, rr, rr, rr, rr, 0f, 0f)
-                  root.background = g
+                  root.addView(RgbPanelBg(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
                   val scroll = ScrollView(this)
                   val col = LinearLayout(this)
@@ -1162,6 +1291,10 @@ jobs:
                       statsWanted = !statsWanted
                       hideMenu()
                       refresh()
+                  })
+                  items.add(hexItem("🎬", "Crear macro") {
+                      hideMenu()
+                      startMacroRecording()
                   })
                   items.add(hexItem("⏻", "Cerrar botón") {
                       MapperState.floatingEnabled = false
@@ -1510,6 +1643,76 @@ jobs:
                               Toast.makeText(this, KeyEvent.keyCodeToString(code) + " guardada", Toast.LENGTH_SHORT).show()
                               closeMapLayer()
                           }
+                      }
+                      true
+                  }
+
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  wm.addView(layer, p)
+                  mapLayer = layer
+              }
+
+              private fun startMacroRecording() {
+                  if (MapperState.service == null) {
+                      Toast.makeText(this, "Primero activa Dairo Mouse GG en Accesibilidad", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  closeMapLayer()
+
+                  val steps = ArrayList<String>()
+                  var lastT = 0L
+                  var finished = false
+
+                  val layer = FrameLayout(this)
+                  layer.setBackgroundColor(Color.parseColor("#88000000"))
+
+                  val msg = TextView(this)
+                  msg.text = "Toca los puntos en orden. Pulsa Listo al terminar"
+                  msg.setTextColor(Color.WHITE)
+                  msg.textSize = 18f
+                  msg.gravity = Gravity.CENTER
+                  msg.setPadding(dp(16), dp(48), dp(16), dp(16))
+                  layer.addView(msg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+                  val buttons = LinearLayout(this)
+                  buttons.orientation = LinearLayout.HORIZONTAL
+                  val done = Button(this)
+                  done.text = "Listo"
+                  done.setOnClickListener {
+                      if (steps.isEmpty()) {
+                          Toast.makeText(this, "Toca al menos un punto", Toast.LENGTH_SHORT).show()
+                          return@setOnClickListener
+                      }
+                      finished = true
+                      buttons.visibility = View.GONE
+                      msg.text = "Ahora presiona la tecla para esta macro"
+                      val spec = "m" + steps.joinToString(";")
+                      MapperState.pendingKey = { code ->
+                          getSharedPreferences("mapa", MODE_PRIVATE).edit().putString("k" + code, spec).apply()
+                          Toast.makeText(this, "Macro de " + steps.size + " pasos guardada", Toast.LENGTH_SHORT).show()
+                          closeMapLayer()
+                      }
+                  }
+                  val cancel = Button(this)
+                  cancel.text = "Cancelar"
+                  cancel.setOnClickListener { closeMapLayer() }
+                  buttons.addView(done)
+                  buttons.addView(cancel)
+                  layer.addView(buttons, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+
+                  layer.setOnTouchListener { _, e ->
+                      if (e.action == MotionEvent.ACTION_UP && !finished) {
+                          val now = SystemClock.uptimeMillis()
+                          val delay = if (steps.isEmpty()) 0L else Math.min(now - lastT, 2000L)
+                          lastT = now
+                          steps.add(e.rawX.toString() + "," + e.rawY.toString() + "," + delay)
+                          msg.text = "Puntos: " + steps.size + ". Toca más o pulsa Listo"
                       }
                       true
                   }
@@ -2210,6 +2413,7 @@ jobs:
                   c2.addView(styledButton("Abrir opciones de desarrollador", "#4548AA") { openDevOptions() })
                   c2.addView(space(1, 6))
                   c2.addView(styledButton("Activar con Shizuku", "#6B73F0") { enableAdbWifi() })
+                  c2.addView(styledButton("Vincular depuración inalámbrica", "#6B73F0") { startPairing() })
                   page.addView(c2)
 
                   // Compatibilidad
@@ -2272,6 +2476,16 @@ jobs:
                   } catch (e: Exception) {
                       toast("Abre Ajustes > Acerca del teléfono y toca 7 veces el número de compilación")
                   }
+              }
+
+              private fun startPairing() {
+                  openDevOptions()
+                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+                  }
+                  toast("Activa Depuración inalámbrica y escribe el código en la notificación")
+                  startForegroundService(Intent(this, PairingService::class.java))
               }
 
               private fun enableAdbWifi() {
@@ -2528,6 +2742,224 @@ jobs:
                       finish()
                   }
                   setContentView(lv)
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/AdbManager.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.content.Context
+          import android.os.Build
+          import android.util.Base64
+          import io.github.muntashirakon.adb.AbsAdbConnectionManager
+          import sun.security.x509.*
+          import java.io.ByteArrayInputStream
+          import java.security.KeyFactory
+          import java.security.KeyPair
+          import java.security.KeyPairGenerator
+          import java.security.PrivateKey
+          import java.security.cert.Certificate
+          import java.security.cert.CertificateFactory
+          import java.security.spec.PKCS8EncodedKeySpec
+          import java.util.Date
+          import java.util.Random
+
+          // Llave ADB de la app: se genera una vez y se guarda en SharedPreferences.
+          class DaiAdbManager private constructor(ctx: Context) : AbsAdbConnectionManager() {
+              private val priv: PrivateKey
+              private val cert: Certificate
+
+              init {
+                  setApi(Build.VERSION.SDK_INT)
+                  val prefs = ctx.getSharedPreferences("adbkeys", Context.MODE_PRIVATE)
+                  val savedKey = prefs.getString("priv", null)
+                  val savedCert = prefs.getString("cert", null)
+                  if (savedKey != null && savedCert != null) {
+                      priv = KeyFactory.getInstance("RSA")
+                          .generatePrivate(PKCS8EncodedKeySpec(Base64.decode(savedKey, Base64.DEFAULT)))
+                      cert = CertificateFactory.getInstance("X.509")
+                          .generateCertificate(ByteArrayInputStream(Base64.decode(savedCert, Base64.DEFAULT)))
+                  } else {
+                      val kp = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+                      priv = kp.private
+                      cert = makeCert(kp)
+                      prefs.edit()
+                          .putString("priv", Base64.encodeToString(priv.encoded, Base64.DEFAULT))
+                          .putString("cert", Base64.encodeToString(cert.encoded, Base64.DEFAULT))
+                          .apply()
+                  }
+              }
+
+              override fun getPrivateKey(): PrivateKey = priv
+              override fun getCertificate(): Certificate = cert
+              override fun getDeviceName(): String = "DairoMouseGG"
+
+              private fun makeCert(kp: KeyPair): Certificate {
+                  val algo = "SHA512withRSA"
+                  val notBefore = Date()
+                  val notAfter = Date(System.currentTimeMillis() + 3650L * 86400000L)
+                  val x500 = X500Name("CN=DairoMouseGG")
+                  val ext = CertificateExtensions()
+                  ext.set("SubjectKeyIdentifier", SubjectKeyIdentifierExtension(KeyIdentifier(kp.public).identifier))
+                  ext.set("PrivateKeyUsage", PrivateKeyUsageExtension(notBefore, notAfter))
+                  val info = X509CertInfo()
+                  info.set("version", CertificateVersion(2))
+                  info.set("serialNumber", CertificateSerialNumber(Random().nextInt() and Int.MAX_VALUE))
+                  info.set("algorithmID", CertificateAlgorithmId(AlgorithmId.get(algo)))
+                  info.set("subject", CertificateSubjectName(x500))
+                  info.set("key", CertificateX509Key(kp.public))
+                  info.set("validity", CertificateValidity(notBefore, notAfter))
+                  info.set("issuer", CertificateIssuerName(x500))
+                  info.set("extensions", ext)
+                  val c = X509CertImpl(info)
+                  c.sign(kp.private, algo)
+                  return c
+              }
+
+              companion object {
+                  @Volatile private var inst: DaiAdbManager? = null
+                  fun get(ctx: Context): DaiAdbManager = inst ?: synchronized(this) {
+                      inst ?: DaiAdbManager(ctx.applicationContext).also { inst = it }
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/tunombre/biblioteca/PairingService.kt << 'EOF'
+          package com.tunombre.biblioteca
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.net.nsd.NsdManager
+          import android.net.nsd.NsdServiceInfo
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import androidx.core.app.NotificationCompat
+          import androidx.core.app.RemoteInput
+
+          // Servicio en primer plano: busca el emparejamiento ADB y pide el código en la notificación.
+          class PairingService : Service() {
+              private val channelId = "pairing"
+              private val notifId = 42
+              private val replyKey = "pairing_code"
+              private val main = Handler(Looper.getMainLooper())
+              private var nsd: NsdManager? = null
+              private var listener: NsdManager.DiscoveryListener? = null
+              private var host: String? = null
+              private var port: Int = -1
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  // Respuesta escrita en la notificación
+                  val reply = RemoteInput.getResultsFromIntent(intent ?: Intent())
+                      ?.getCharSequence(replyKey)?.toString()
+                  if (reply != null) {
+                      pairWithCode(reply.trim())
+                      return START_STICKY
+                  }
+                  ensureChannel()
+                  startForeground(notifId, buildNotification("Busca 'Vincular dispositivo' en Depuración inalámbrica", false))
+                  startDiscovery()
+                  return START_STICKY
+              }
+
+              private fun ensureChannel() {
+                  if (Build.VERSION.SDK_INT >= 26) {
+                      val ch = NotificationChannel(channelId, "Vinculación ADB", NotificationManager.IMPORTANCE_HIGH)
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+                  }
+              }
+
+              private fun buildNotification(text: String, showInput: Boolean): Notification {
+                  val b = NotificationCompat.Builder(this, channelId)
+                      .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                      .setContentTitle("Vincular depuración inalámbrica")
+                      .setContentText(text)
+                      .setOngoing(true)
+                      .setOnlyAlertOnce(true)
+                  if (showInput) {
+                      val remote = RemoteInput.Builder(replyKey).setLabel("Código de 6 dígitos").build()
+                      val pi = PendingIntent.getService(
+                          this, 1, Intent(this, PairingService::class.java),
+                          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                      )
+                      b.addAction(
+                          NotificationCompat.Action.Builder(android.R.drawable.ic_menu_edit, "Escribir código", pi)
+                              .addRemoteInput(remote).build()
+                      )
+                  }
+                  return b.build()
+              }
+
+              private fun notifyUser(text: String, input: Boolean) {
+                  main.post {
+                      getSystemService(NotificationManager::class.java).notify(notifId, buildNotification(text, input))
+                  }
+              }
+
+              private fun startDiscovery() {
+                  val mgr = getSystemService(Context.NSD_SERVICE) as NsdManager
+                  nsd = mgr
+                  val l = object : NsdManager.DiscoveryListener {
+                      override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                      override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                      override fun onDiscoveryStarted(serviceType: String) {}
+                      override fun onDiscoveryStopped(serviceType: String) {}
+                      override fun onServiceLost(info: NsdServiceInfo) {}
+                      override fun onServiceFound(info: NsdServiceInfo) {
+                          mgr.resolveService(info, object : NsdManager.ResolveListener {
+                              override fun onResolveFailed(i: NsdServiceInfo, errorCode: Int) {}
+                              override fun onServiceResolved(i: NsdServiceInfo) {
+                                  host = i.host?.hostAddress
+                                  port = i.port
+                                  notifyUser("Escribe el código de 6 dígitos que muestra tu teléfono", true)
+                              }
+                          })
+                      }
+                  }
+                  listener = l
+                  mgr.discoverServices("_adb-tls-pairing._tcp.", NsdManager.PROTOCOL_DNS_SD, l)
+              }
+
+              private fun pairWithCode(code: String) {
+                  val h = host
+                  val p = port
+                  if (h == null || p <= 0) {
+                      notifyUser("Aún no encuentro el emparejamiento. Abre Vincular dispositivo en el teléfono", true)
+                      return
+                  }
+                  notifyUser("Vinculando...", false)
+                  Thread {
+                      try {
+                          DaiAdbManager.get(this).pair(h, p, code)
+                          notifyUser("Vinculado correctamente", false)
+                          main.postDelayed({ stopSelf() }, 3000)
+                      } catch (e: Exception) {
+                          notifyUser("No se pudo vincular. Revisa el código e inténtalo de nuevo", true)
+                      }
+                  }.start()
+              }
+
+              private fun stopDiscovery() {
+                  val l = listener
+                  if (l != null) {
+                      try { nsd?.stopServiceDiscovery(l) } catch (e: Exception) {}
+                  }
+                  listener = null
+              }
+
+              override fun onDestroy() {
+                  stopDiscovery()
+                  super.onDestroy()
               }
           }
           EOF
