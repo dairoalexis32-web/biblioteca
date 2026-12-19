@@ -708,7 +708,7 @@ jobs:
               Color.parseColor("#BF5AF2"), Color.parseColor("#FF2D55")
           )
 
-          // Panel: imagen de fondo, tinte RGB fijo (sin círculo giratorio), borde y arco finos
+          // Panel: imagen de fondo, tinte RGB fijo, forma con esquinas en diagonal y borde fino
           class RgbPanelBg(ctx: Context) : View(ctx) {
               private val bg: Bitmap? = BitmapFactory.decodeResource(resources, R.drawable.fondo)
               private val light = ctx.getSharedPreferences("ajustes", Context.MODE_PRIVATE).getBoolean("light", false)
@@ -719,6 +719,7 @@ jobs:
               private val mat = Matrix()
               private val oval = RectF()
               private val frame = RectF()
+              private val shape = Path()
 
               init {
                   shade.color = if (light) Color.parseColor("#D0FFFFFF") else Color.parseColor("#B20B0E24")
@@ -731,30 +732,43 @@ jobs:
               override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
                   super.onSizeChanged(w, h, oldw, oldh)
                   val dens = resources.displayMetrics.density
-                  tint.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), RGB_COLORS, null, Shader.TileMode.CLAMP)
-                  val s = SweepGradient(w / 2f, h / 2f, RGB_COLORS, null)
+                  val wf = w.toFloat()
+                  val hf = h.toFloat()
+                  val cut = wf * 0.14f
+                  shape.reset()
+                  shape.moveTo(0f, 0f)
+                  shape.lineTo(wf - cut, 0f)
+                  shape.lineTo(wf, cut)
+                  shape.lineTo(wf, hf - cut)
+                  shape.lineTo(wf - cut, hf)
+                  shape.lineTo(0f, hf)
+                  shape.close()
+                  frame.set(0f, 0f, wf, hf)
+                  tint.shader = LinearGradient(0f, 0f, wf, hf, RGB_COLORS, null, Shader.TileMode.CLAMP)
+                  val s = SweepGradient(wf / 2f, hf / 2f, RGB_COLORS, null)
                   edge.shader = s
                   arc.shader = s
                   edge.strokeWidth = dens * 2f
                   arc.strokeWidth = dens * 2f
                   arc.pathEffect = DashPathEffect(floatArrayOf(dens * 6f, dens * 5f), 0f)
-                  frame.set(0f, 0f, w.toFloat(), h.toFloat())
-                  val cx = w * 0.2f
-                  val cy = h / 2f
-                  val r = h * 0.75f
+                  val cx = wf * 0.2f
+                  val cy = hf / 2f
+                  val r = hf * 0.75f
                   oval.set(cx - r, cy - r, cx + r, cy + r)
               }
 
               override fun onDraw(canvas: Canvas) {
+                  canvas.save()
+                  canvas.clipPath(shape)
                   if (bg != null) canvas.drawBitmap(bg, null, frame, null)
-                  canvas.drawRect(frame, shade)
-                  canvas.drawRect(frame, tint)
+                  canvas.drawPath(shape, shade)
+                  canvas.drawPath(shape, tint)
+                  canvas.restore()
                   val ang = (SystemClock.uptimeMillis() % 5000L) / 5000f * 360f
                   mat.setRotate(ang, width / 2f, height / 2f)
                   edge.shader?.setLocalMatrix(mat)
                   arc.shader?.setLocalMatrix(mat)
-                  val h = edge.strokeWidth / 2f
-                  canvas.drawRect(frame.left + h, frame.top + h, frame.right - h, frame.bottom - h, edge)
+                  canvas.drawPath(shape, edge)
                   canvas.drawArc(oval, -45f, 90f, false, arc)
                   postInvalidateDelayed(50)
               }
@@ -1340,7 +1354,7 @@ jobs:
                   val col = LinearLayout(this)
                   col.orientation = LinearLayout.VERTICAL
                   col.gravity = Gravity.CENTER_HORIZONTAL
-                  col.setPadding(dp(4), dp(6), dp(4), dp(6))
+                  col.setPadding(dp(1), dp(1), dp(1), dp(1))
                   col.addView(HexButtonRgb(this, symbol), LinearLayout.LayoutParams(dp(60), dp(60)))
                   if (label.isNotEmpty()) {
                       val t = RgbText(this)
@@ -1415,6 +1429,12 @@ jobs:
                   items.add(hexItem("🎬", "Crear macro") {
                       hideMenu()
                       startMacroRecording()
+                  })
+                  items.add(hexItem("📤", "Compartir mapeo") {
+                      compartirMapa("Mapeo Dairo Mouse GG")
+                  })
+                  items.add(hexItem("💾", "Guardar mapeo") {
+                      compartirMapa("Guardar mapeo Dairo Mouse GG")
                   })
                   items.add(hexItem("⏻", "Cerrar botón") {
                       MapperState.floatingEnabled = false
@@ -1782,6 +1802,32 @@ jobs:
                   mapLayer = layer
               }
 
+              private fun exportMapa(): String {
+                  val obj = org.json.JSONObject()
+                  for ((k, v) in getSharedPreferences("mapa", MODE_PRIVATE).all) {
+                      val item = org.json.JSONObject()
+                      if (v is String) {
+                          item.put("t", "s")
+                          item.put("v", v)
+                      }
+                      obj.put(k, item)
+                  }
+                  val root = org.json.JSONObject()
+                  root.put("mapa", obj)
+                  return root.toString(2)
+              }
+
+              private fun compartirMapa(asunto: String) {
+                  hideMenu()
+                  val i = Intent(Intent.ACTION_SEND)
+                  i.type = "text/plain"
+                  i.putExtra(Intent.EXTRA_SUBJECT, asunto)
+                  i.putExtra(Intent.EXTRA_TEXT, exportMapa())
+                  val chooser = Intent.createChooser(i, asunto)
+                  chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                  startActivity(chooser)
+              }
+
               private fun startMacroRecording() {
                   if (MapperState.service == null) {
                       Toast.makeText(this, "Primero activa Dairo Mouse GG en Accesibilidad", Toast.LENGTH_LONG).show()
@@ -2137,6 +2183,7 @@ jobs:
                       android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                   setContentView(root)
                   select(0)
+                  pantallaCompleta()
               }
 
               // ---------- Inicio ----------
@@ -2543,6 +2590,7 @@ jobs:
                   c2.addView(space(1, 6))
                   c2.addView(styledButton("Activar con Shizuku", "#6B73F0") { enableAdbWifi() })
                   c2.addView(styledButton("Vincular depuración inalámbrica", "#6B73F0") { startPairing() })
+                  c2.addView(styledButton("Vincular con IP y código", "#6B73F0") { vincularManual() })
                   c2.addView(smallLabel("Tema"))
                   c2.addView(segmented(arrayOf("Oscuro", "Claro"), if (prefs().getBoolean("light", false)) 1 else 0) { k ->
                       prefs().edit().putBoolean("light", k == 1).apply()
@@ -2551,9 +2599,6 @@ jobs:
                   c2.addView(styledButton("Quitar restricción de batería", "#6B73F0") { pedirSinRestriccion() })
                   c2.addView(styledButton("Compartir configuración", "#6B73F0") {
                       compartir(exportPrefs(listOf("ajustes", "mapa", "biblioteca")), "Configuración Dairo Mouse GG")
-                  })
-                  c2.addView(styledButton("Guardar mapeo", "#6B73F0") {
-                      compartir(exportPrefs(listOf("mapa")), "Mapeo Dairo Mouse GG")
                   })
                   c2.addView(styledButton("Importar configuración", "#6B73F0") { importarDialogo() })
                   c2.addView(smallLabel("Tamaño de juegos (se aplica al abrir la app)"))
@@ -2698,6 +2743,60 @@ jobs:
                           } catch (e: Exception) {
                               toast("Texto no válido")
                           }
+                      }
+                      .setNegativeButton("Cancelar", null)
+                      .show()
+              }
+
+              private fun pantallaCompleta() {
+                  window.statusBarColor = android.graphics.Color.TRANSPARENT
+                  window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                  if (android.os.Build.VERSION.SDK_INT >= 28) {
+                      val a = window.attributes
+                      a.layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                      window.attributes = a
+                  }
+                  window.decorView.systemUiVisibility =
+                      android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                      android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                      android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                      android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                      android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+              }
+
+              override fun onWindowFocusChanged(hasFocus: Boolean) {
+                  super.onWindowFocusChanged(hasFocus)
+                  if (hasFocus) pantallaCompleta()
+              }
+
+              private fun vincularManual() {
+                  val ipPuerto = styledEdit("IP:puerto (se muestra en el teléfono)")
+                  val codigo = styledEdit("Código de 6 dígitos")
+                  val box = LinearLayout(this)
+                  box.orientation = LinearLayout.VERTICAL
+                  box.setPadding(dp(16), dp(8), dp(16), dp(8))
+                  box.addView(ipPuerto)
+                  box.addView(codigo)
+                  android.app.AlertDialog.Builder(this)
+                      .setTitle("Vincular depuración inalámbrica")
+                      .setView(box)
+                      .setPositiveButton("Vincular") { _, _ ->
+                          val partes = ipPuerto.text.toString().trim().split(":")
+                          val c = codigo.text.toString().trim()
+                          if (partes.size != 2 || partes[1].toIntOrNull() == null) {
+                              toast("Escribe la IP y el puerto así: 192.168.1.5:37123")
+                              return@setPositiveButton
+                          }
+                          val host = partes[0].trim()
+                          val port = partes[1].trim().toInt()
+                          Thread {
+                              try {
+                                  DaiAdbManager.get().pair(host, port, c)
+                                  runOnUiThread { toast("Vinculación enviada. Revisa la notificación de la app") }
+                              } catch (e: Exception) {
+                                  runOnUiThread { toast("No se pudo vincular: " + e.message) }
+                              }
+                          }.start()
                       }
                       .setNegativeButton("Cancelar", null)
                       .show()
@@ -2876,7 +2975,7 @@ jobs:
                   card.orientation = LinearLayout.VERTICAL
                   card.gravity = Gravity.CENTER
                   card.setPadding(dp(8), dp(8), dp(8), dp(8))
-                  val g = bg("#7279BD", 10)
+                  val g = bg("#A60B0E24", 14)
                   if (item.pkg == selectedPkg) g.setStroke(dp(3), Color.WHITE)
                   card.background = g
                   val icon = ImageView(this)
@@ -2913,7 +3012,7 @@ jobs:
                   card.textSize = 36f
                   card.gravity = Gravity.CENTER
                   card.setTextColor(Color.WHITE)
-                  card.background = bg("#7279BD", 10)
+                  card.background = bg("#A60B0E24", 14)
                   card.setOnClickListener { select(1) }
                   card.layoutParams = cardParams()
                   return card
@@ -3069,7 +3168,7 @@ jobs:
                       return START_STICKY
                   }
                   ensureChannel()
-                  startForeground(notifId, buildNotification("Activa Depuración inalámbrica y escribe el código de 6 dígitos", true))
+                  startForeground(notifId, buildNotification("Toca Vincular dispositivo en el teléfono y escribe aquí el código", true))
                   startDiscovery()
                   return START_STICKY
               }
