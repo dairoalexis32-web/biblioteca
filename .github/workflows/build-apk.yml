@@ -445,6 +445,8 @@ jobs:
                   }
               }
 
+              fun lastError(): String = lastErr
+
               fun exec(cmd: String): String {
                   return run(cmd + " 2>&1")
               }
@@ -769,16 +771,11 @@ jobs:
                   canvas.save()
                   canvas.clipPath(shape)
                   if (bg != null) canvas.drawBitmap(bg, null, frame, null)
-                  canvas.drawPath(shape, shade)
-                  canvas.drawPath(shape, tint)
                   canvas.restore()
                   val ang = (SystemClock.uptimeMillis() % 5000L) / 5000f * 360f
                   mat.setRotate(ang, width / 2f, height / 2f)
                   edge.shader?.setLocalMatrix(mat)
                   arc.shader?.setLocalMatrix(mat)
-                  canvas.drawPath(shape, glowEdge)
-                  canvas.drawPath(shape, edge)
-                  canvas.drawArc(oval, -45f, 90f, false, arc)
                   postInvalidateDelayed(50)
               }
           }
@@ -852,6 +849,95 @@ jobs:
 
           // Boton hexagonal con borde RGB giratorio
           class HexButtonRgb(ctx: Context, private val symbol: String) : View(ctx) {
+              // Icono dibujado (líneas finas, estilo premium). Devuelve false si no hay icono para ese símbolo.
+              private fun drawIcon(canvas: Canvas, sym: String, cx: Float, cy: Float, r: Float): Boolean {
+                  val s = r * 0.62f
+                  val ip = Paint(Paint.ANTI_ALIAS_FLAG)
+                  ip.style = Paint.Style.STROKE
+                  ip.strokeCap = Paint.Cap.ROUND
+                  ip.strokeJoin = Paint.Join.ROUND
+                  ip.color = Color.WHITE
+                  ip.strokeWidth = r * 0.13f
+                  val p = Path()
+                  fun X(v: Float): Float = cx + v * s
+                  fun Y(v: Float): Float = cy + v * s
+                  when (sym) {
+                      "⚙" -> {
+                          canvas.drawCircle(cx, cy, s * 0.72f, ip)
+                          canvas.drawCircle(cx, cy, s * 0.28f, ip)
+                          return true
+                      }
+                      "⏻" -> {
+                          canvas.drawArc(RectF(X(-0.7f), Y(-0.7f), X(0.7f), Y(0.7f)), -60f, 300f, false, ip)
+                          p.moveTo(cx, Y(-0.95f))
+                          p.lineTo(cx, Y(-0.1f))
+                      }
+                      "🏠" -> {
+                          p.moveTo(X(-0.95f), Y(0.05f)); p.lineTo(X(0f), Y(-0.9f)); p.lineTo(X(0.95f), Y(0.05f))
+                          p.moveTo(X(-0.6f), Y(0f)); p.lineTo(X(-0.6f), Y(0.9f)); p.lineTo(X(0.6f), Y(0.9f)); p.lineTo(X(0.6f), Y(0f))
+                          p.moveTo(X(-0.18f), Y(0.9f)); p.lineTo(X(-0.18f), Y(0.45f)); p.lineTo(X(0.18f), Y(0.45f)); p.lineTo(X(0.18f), Y(0.9f))
+                      }
+                      "↩" -> {
+                          p.moveTo(X(-0.6f), Y(-0.1f)); p.lineTo(X(0.6f), Y(-0.1f))
+                          p.moveTo(X(-0.6f), Y(-0.1f)); p.lineTo(X(-0.2f), Y(-0.55f))
+                          p.moveTo(X(-0.6f), Y(-0.1f)); p.lineTo(X(-0.2f), Y(0.35f))
+                      }
+                      "✕" -> {
+                          p.moveTo(X(-0.7f), Y(-0.7f)); p.lineTo(X(0.7f), Y(0.7f))
+                          p.moveTo(X(0.7f), Y(-0.7f)); p.lineTo(X(-0.7f), Y(0.7f))
+                      }
+                      "⌨" -> {
+                          p.addRect(X(-0.95f), Y(-0.6f), X(0.95f), Y(0.6f), Path.Direction.CW)
+                          p.moveTo(X(-0.6f), Y(-0.2f)); p.lineTo(X(0.6f), Y(-0.2f))
+                          p.moveTo(X(-0.6f), Y(0.2f)); p.lineTo(X(0.6f), Y(0.2f))
+                      }
+                      "🗑" -> {
+                          p.moveTo(X(-0.7f), Y(-0.6f)); p.lineTo(X(0.7f), Y(-0.6f))
+                          p.moveTo(X(-0.25f), Y(-0.6f)); p.lineTo(X(-0.25f), Y(-0.82f)); p.lineTo(X(0.25f), Y(-0.82f)); p.lineTo(X(0.25f), Y(-0.6f))
+                          p.moveTo(X(-0.55f), Y(-0.6f)); p.lineTo(X(-0.42f), Y(0.85f)); p.lineTo(X(0.42f), Y(0.85f)); p.lineTo(X(0.55f), Y(-0.6f))
+                      }
+                      "⏸" -> {
+                          p.addRect(X(-0.6f), Y(-0.7f), X(-0.15f), Y(0.7f), Path.Direction.CW)
+                          p.addRect(X(0.15f), Y(-0.7f), X(0.6f), Y(0.7f), Path.Direction.CW)
+                      }
+                      "▶" -> {
+                          p.moveTo(X(-0.5f), Y(-0.75f)); p.lineTo(X(0.75f), Y(0f)); p.lineTo(X(-0.5f), Y(0.75f)); p.close()
+                      }
+                      "📊" -> {
+                          p.moveTo(X(-0.85f), Y(-0.85f)); p.lineTo(X(-0.85f), Y(0.85f)); p.lineTo(X(0.85f), Y(0.85f))
+                          p.moveTo(X(-0.45f), Y(0.7f)); p.lineTo(X(-0.45f), Y(0.1f))
+                          p.moveTo(X(0f), Y(0.7f)); p.lineTo(X(0f), Y(-0.3f))
+                          p.moveTo(X(0.45f), Y(0.7f)); p.lineTo(X(0.45f), Y(-0.05f))
+                      }
+                      "🎬" -> {
+                          p.moveTo(X(0.25f), Y(-0.9f)); p.lineTo(X(-0.45f), Y(0.1f)); p.lineTo(X(0f), Y(0.1f))
+                          p.lineTo(X(-0.25f), Y(0.9f)); p.lineTo(X(0.45f), Y(-0.1f)); p.lineTo(X(0f), Y(-0.1f)); p.close()
+                      }
+                      "📤" -> {
+                          p.moveTo(X(-0.75f), Y(0.1f)); p.lineTo(X(-0.75f), Y(0.85f)); p.lineTo(X(0.75f), Y(0.85f)); p.lineTo(X(0.75f), Y(0.1f))
+                          p.moveTo(X(0f), Y(0.35f)); p.lineTo(X(0f), Y(-0.7f))
+                          p.moveTo(X(-0.32f), Y(-0.38f)); p.lineTo(X(0f), Y(-0.72f)); p.lineTo(X(0.32f), Y(-0.38f))
+                      }
+                      "💾" -> {
+                          p.addRect(X(-0.75f), Y(-0.75f), X(0.75f), Y(0.75f), Path.Direction.CW)
+                          p.addRect(X(-0.4f), Y(-0.75f), X(0.4f), Y(-0.25f), Path.Direction.CW)
+                          p.addRect(X(-0.45f), Y(0.15f), X(0.45f), Y(0.75f), Path.Direction.CW)
+                      }
+                      "✦" -> {
+                          p.moveTo(X(0f), Y(-0.9f)); p.lineTo(X(0.22f), Y(-0.22f)); p.lineTo(X(0.9f), Y(0f))
+                          p.lineTo(X(0.22f), Y(0.22f)); p.lineTo(X(0f), Y(0.9f)); p.lineTo(X(-0.22f), Y(0.22f))
+                          p.lineTo(X(-0.9f), Y(0f)); p.lineTo(X(-0.22f), Y(-0.22f)); p.close()
+                      }
+                      "➕" -> {
+                          p.moveTo(X(-0.7f), Y(0f)); p.lineTo(X(0.7f), Y(0f))
+                          p.moveTo(X(0f), Y(-0.7f)); p.lineTo(X(0f), Y(0.7f))
+                      }
+                      else -> return false
+                  }
+                  canvas.drawPath(p, ip)
+                  return true
+              }
+
               private val stroke = Paint(Paint.ANTI_ALIAS_FLAG)
               private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
               private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -893,7 +979,7 @@ jobs:
                   canvas.drawPath(path, stroke)
                   txt.textSize = r * 0.9f
                   val ty = cy - (txt.descent() + txt.ascent()) / 2f
-                  canvas.drawText(symbol, cx, ty, txt)
+                  if (!drawIcon(canvas, symbol, cx, cy, r)) canvas.drawText(symbol, cx, ty, txt)
                   postInvalidateDelayed(50)
               }
           }
@@ -1311,9 +1397,22 @@ jobs:
                   val scale = 1.0 + 0.5 * p.getInt("ptrSize", 0)
                   val fill = p.getInt("ptrStyle", 0)
                   Thread {
-                      ShizukuHelper.putSetting("system", "pointer_speed", speed.toString())
-                      ShizukuHelper.putSetting("system", "pointer_scale", scale.toString())
-                      ShizukuHelper.putSetting("system", "pointer_fill_style", fill.toString())
+                      val items = listOf(
+                          Pair("pointer_speed", speed.toString()),
+                          Pair("pointer_scale", scale.toString()),
+                          Pair("pointer_fill_style", fill.toString())
+                      )
+                      val fails = ArrayList<String>()
+                      for ((key, value) in items) {
+                          ShizukuHelper.putSetting("system", key, value)
+                          val now = ShizukuHelper.getSetting("system", key)
+                          if (now != value) {
+                              val err = ShizukuHelper.lastError().ifEmpty { "el teléfono no lo acepta" }
+                              fails.add(key + " (" + err + ")")
+                          }
+                      }
+                      val msg = if (fails.isEmpty()) "Mouse aplicado" else "No se aplicó: " + fails.joinToString(", ")
+                      handler.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
                   }.start()
               }
 
@@ -1501,6 +1600,13 @@ jobs:
                   items.add(hexItem("💾", "Guardar mapeo") {
                       compartirMapa("Guardar mapeo Dairo Mouse GG")
                   })
+                  items.add(hexItem("➕", "Agregar tecla") {
+                      hideMenu()
+                      startAddKey()
+                  })
+                  items.add(hexItem("✦", "Optimizar") {
+                      optimizar()
+                  })
                   items.add(hexItem("⏻", "Cerrar botón") {
                       MapperState.floatingEnabled = false
                       stopSelf()
@@ -1542,7 +1648,8 @@ jobs:
                   )
                   p.gravity = Gravity.TOP or Gravity.START
                   menuParams = p
-                  p.height = (resources.displayMetrics.heightPixels * 0.9f).toInt()
+                  p.height = (resources.displayMetrics.heightPixels * 0.96f).toInt()
+                  p.y = dp(12)
                   p.flags = p.flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
                   if (android.os.Build.VERSION.SDK_INT >= 28) {
                       p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -1870,18 +1977,12 @@ jobs:
               }
 
               private fun exportMapa(): String {
-                  val obj = org.json.JSONObject()
+                  val sb = StringBuilder()
+                  sb.append("DAIRO MOUSE GG - MAPEO\n")
                   for ((k, v) in getSharedPreferences("mapa", MODE_PRIVATE).all) {
-                      val item = org.json.JSONObject()
-                      if (v is String) {
-                          item.put("t", "s")
-                          item.put("v", v)
-                      }
-                      obj.put(k, item)
+                      if (v is String) sb.append(k).append("=").append(v).append("\n")
                   }
-                  val root = org.json.JSONObject()
-                  root.put("mapa", obj)
-                  return root.toString(2)
+                  return sb.toString()
               }
 
               private fun panelDrag(): View.OnTouchListener {
@@ -1916,6 +2017,100 @@ jobs:
                   val chooser = Intent.createChooser(i, asunto)
                   chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                   startActivity(chooser)
+              }
+
+              private fun optimizar() {
+                  hideMenu()
+                  if (!ShizukuHelper.granted()) {
+                      Toast.makeText(this, "Activa Shizuku para optimizar", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  Thread {
+                      ShizukuHelper.exec("am kill-all")
+                      handler.post { Toast.makeText(this, "Apps en segundo plano cerradas", Toast.LENGTH_SHORT).show() }
+                  }.start()
+              }
+
+              private fun startAddKey() {
+                  if (MapperState.service == null) {
+                      Toast.makeText(this, "Primero activa Dairo Mouse GG en Accesibilidad", Toast.LENGTH_LONG).show()
+                      return
+                  }
+                  closeMapLayer()
+                  val names = ArrayList<String>()
+                  for (c in 'A'..'Z') names.add("KEYCODE_" + c)
+                  for (c in '0'..'9') names.add("KEYCODE_" + c)
+                  names.addAll(listOf(
+                      "KEYCODE_SPACE", "KEYCODE_SHIFT_LEFT", "KEYCODE_CTRL_LEFT", "KEYCODE_ALT_LEFT",
+                      "KEYCODE_ENTER", "KEYCODE_TAB", "KEYCODE_ESCAPE", "KEYCODE_DEL",
+                      "KEYCODE_DPAD_UP", "KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_LEFT", "KEYCODE_DPAD_RIGHT",
+                      "KEYCODE_F1", "KEYCODE_F2", "KEYCODE_F3", "KEYCODE_F4"
+                  ))
+
+                  val layer = FrameLayout(this)
+                  layer.setBackgroundColor(Color.parseColor("#B2000000"))
+
+                  fun pick(code: Int, label: String) {
+                      layer.removeAllViews()
+                      val msg = TextView(this)
+                      msg.text = "Toca el lugar de la pantalla para la tecla " + label
+                      msg.setTextColor(Color.WHITE)
+                      msg.textSize = 18f
+                      msg.gravity = Gravity.CENTER
+                      msg.setPadding(dp(16), dp(48), dp(16), dp(16))
+                      layer.addView(msg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+                      layer.setOnTouchListener { _, e ->
+                          if (e.action == MotionEvent.ACTION_UP) {
+                              getSharedPreferences("mapa", MODE_PRIVATE).edit()
+                                  .putString("k" + code, e.rawX.toInt().toString() + "," + e.rawY.toInt().toString())
+                                  .apply()
+                              Toast.makeText(this, "Tecla " + label + " guardada", Toast.LENGTH_SHORT).show()
+                              closeMapLayer()
+                          }
+                          true
+                      }
+                  }
+
+                  val col = LinearLayout(this)
+                  col.orientation = LinearLayout.VERTICAL
+                  col.setPadding(dp(12), dp(48), dp(12), dp(16))
+                  val title = TextView(this)
+                  title.text = "Elige una tecla"
+                  title.setTextColor(Color.WHITE)
+                  title.textSize = 18f
+                  title.gravity = Gravity.CENTER
+                  col.addView(title)
+                  val cancel = Button(this)
+                  cancel.text = "Cancelar"
+                  cancel.setOnClickListener { closeMapLayer() }
+                  col.addView(cancel)
+                  for (chunk in names.chunked(6)) {
+                      val row = LinearLayout(this)
+                      row.orientation = LinearLayout.HORIZONTAL
+                      for (n in chunk) {
+                          val code = android.view.KeyEvent.keyCodeFromString(n)
+                          val label = n.removePrefix("KEYCODE_")
+                          val b = Button(this)
+                          b.text = label
+                          b.textSize = 11f
+                          b.setOnClickListener { pick(code, label) }
+                          row.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                      }
+                      col.addView(row)
+                  }
+                  val scroll = ScrollView(this)
+                  scroll.addView(col)
+                  layer.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+                  val p = WindowManager.LayoutParams(
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      WindowManager.LayoutParams.MATCH_PARENT,
+                      overlayType,
+                      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                      PixelFormat.TRANSLUCENT
+                  )
+                  wm.addView(layer, p)
+                  mapLayer = layer
               }
 
               private fun startMacroRecording() {
@@ -2679,8 +2874,7 @@ jobs:
                   c2.addView(styledButton("Abrir opciones de desarrollador", "#4548AA") { openDevOptions() })
                   c2.addView(space(1, 6))
                   c2.addView(styledButton("Activar con Shizuku", "#6B73F0") { enableAdbWifi() })
-                  c2.addView(styledButton("Vincular depuración inalámbrica", "#6B73F0") { startPairing() })
-                  c2.addView(styledButton("Vincular con IP y código", "#6B73F0") { vincularManual() })
+                  c2.addView(styledButton("Cambiar resolución", "#6B73F0") { cambiarResolucion() })
                   c2.addView(smallLabel("Tema"))
                   c2.addView(segmented(arrayOf("Oscuro", "Claro"), if (prefs().getBoolean("light", false)) 1 else 0) { k ->
                       prefs().edit().putBoolean("light", k == 1).apply()
@@ -2759,6 +2953,44 @@ jobs:
                   }
               }
 
+              private fun cambiarResolucion() {
+                  if (!ShizukuHelper.granted()) {
+                      toast("Activa Shizuku primero")
+                      return
+                  }
+                  Thread {
+                      val out = ShizukuHelper.exec("wm size")
+                      val m = Regex("(\\d+)x(\\d+)").find(out)
+                      runOnUiThread {
+                          if (m == null) {
+                              toast("No pude leer la resolución del teléfono")
+                              return@runOnUiThread
+                          }
+                          val w = m.groupValues[1].toInt()
+                          val h = m.groupValues[2].toInt()
+                          val pct = intArrayOf(100, 90, 80, 70, 60, 50)
+                          val labels = ArrayList<String>()
+                          for (q in pct) labels.add((w * q / 100).toString() + " x " + (h * q / 100).toString() + "  (" + q + "%)")
+                          labels.add("Restablecer la original")
+                          android.app.AlertDialog.Builder(this)
+                              .setTitle("Resolución")
+                              .setItems(labels.toTypedArray()) { _, which ->
+                                  Thread {
+                                      if (which == pct.size) {
+                                          ShizukuHelper.exec("wm size reset")
+                                      } else {
+                                          val nw = w * pct[which] / 100
+                                          val nh = h * pct[which] / 100
+                                          ShizukuHelper.exec("wm size " + nw + "x" + nh)
+                                      }
+                                      runOnUiThread { toast("Resolución cambiada") }
+                                  }.start()
+                              }
+                              .show()
+                      }
+                  }.start()
+              }
+
               private fun pedirSinRestriccion() {
                   try {
                       startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -2796,7 +3028,23 @@ jobs:
                   return root.toString(2)
               }
 
+              private fun importMapaTexto(text: String) {
+                  val ed = getSharedPreferences("mapa", MODE_PRIVATE).edit()
+                  ed.clear()
+                  for (line in text.split("\n")) {
+                      val i = line.indexOf('=')
+                      if (i > 0 && line.trim().startsWith("k")) {
+                          ed.putString(line.substring(0, i).trim(), line.substring(i + 1).trim())
+                      }
+                  }
+                  ed.apply()
+              }
+
               private fun importPrefs(text: String) {
+                  if (text.trim().startsWith("DAIRO MOUSE GG")) {
+                      importMapaTexto(text)
+                      return
+                  }
                   val root = org.json.JSONObject(text)
                   for (name in root.keys()) {
                       val obj = root.getJSONObject(name)
